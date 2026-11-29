@@ -4,7 +4,7 @@
 //  (Keep this in sync with APP_VERSION in index.html.)
 // ─────────────────────────────────────────────────────────────
 
-const CACHE_VERSION = "v2.4.8";
+const CACHE_VERSION = "v2.4.9";
 const CACHE_NAME    = `financeos-${CACHE_VERSION}`;
 
 const LOCAL_ASSETS = [

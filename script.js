@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.4.8';
+const APP_VERSION='v2.4.9';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
@@ -3724,6 +3724,13 @@ function isZeroBalanceCard(b){
   if(b.isSpendingCard) return false;
   return (b.btype==='creditcard'||b.btype==='loan')&&!(b.balance>0);
 }
+// A spending card sitting at $0 owes nothing right now. It stays a real recurring bill
+// (so isZeroBalanceCard/Debt deliberately exempt it), but for *this month's* overdue /
+// pending / due-soon tallies there is nothing to pay, so it must not count as one.
+// Once it has a balance again it behaves as normal.
+function isNothingDueNow(b){
+  return !!b.isSpendingCard&&b.btype==='creditcard'&&!(b.balance>0);
+}
 function isZeroBalanceDebt(b){
   if(b.isSpendingCard) return false;
   return (b.btype==='creditcard'||b.btype==='loan'||b.btype==='promo')&&!(b.balance>0);
@@ -4122,7 +4129,7 @@ function buildAlerts(){
   data.bills.forEach(b=>{
     const d=daysUntil(b.dueDate);
     const isZeroBalance=isZeroBalanceCard(b);
-    if(isZeroBalance) return;
+    if(isZeroBalance||isNothingDueNow(b)) return;
     if(b.status==='Paid'||b.status==='Scheduled') return;
     // Check if a payment transaction already exists for this bill this month
     const curMo=today().slice(0,7);
@@ -4290,7 +4297,7 @@ function renderStatStrip(){
   const pendingBills=data.bills.filter(b=>{
     if(b.status!=='Pending') return false;
     if(!b.dueDate||b.dueDate.slice(0,7)!==curMonthStr) return false;
-    if(isZeroBalanceCard(b)) return false;
+    if(isZeroBalanceCard(b)||isNothingDueNow(b)) return false;
     if(b.skipMonths&&b.skipMonths.includes(curMonthStr)) return false;
     const hasPaidTxn=data.transactions.some(tx=>
       !tx.extraPayment
@@ -4465,7 +4472,7 @@ function renderMoneySummaryCards(){
   const viewPendingAmt=isFuture
     ? viewBills.filter(b=>!b.autoLog).reduce((s,b)=>s+(b.amount||0),0)
       + viewExps.filter(e=>!e.autoLog).reduce((s,e)=>s+e.amount,0)
-    : viewBills.filter(b=>(!b.autoLog||b._userCancelled)&&(b.status==='Pending'||b.status==='Overdue')&&billDueInViewMonth(b)&&!billHasPaidTxn(b)).reduce((s,b)=>s+(b.amount||0),0)
+    : viewBills.filter(b=>(!b.autoLog||b._userCancelled)&&(b.status==='Pending'||b.status==='Overdue')&&billDueInViewMonth(b)&&!billHasPaidTxn(b)&&!isNothingDueNow(b)).reduce((s,b)=>s+(b.amount||0),0)
       + viewExps.filter(e=>!e.autoLog&&e.paidMonth!==viewMonth).reduce((s,e)=>s+e.amount,0);
 
   // ── Scheduled amount ────────────────────────────────────────
@@ -4567,7 +4574,7 @@ function renderMoneySummaryCards(){
 
   // ── Health status — always based on current month ────────────
   const yr=now.getFullYear(), mo=now.getMonth();
-  const effBillAmt=b=>isZeroBalanceCard(b)?0:(b.amount||0);
+  const effBillAmt=b=>(isZeroBalanceCard(b)||isNothingDueNow(b))?0:(b.amount||0);
   const _hasPaidTxnThisMo=b=>data.transactions.some(tx=>
     !tx.extraPayment
     &&(tx.autoLogRef===b.id||(tx.description&&tx.description.startsWith(b.name)))&&!/ - (revolving payment|promo:)/.test(tx.description||'')
@@ -4577,7 +4584,7 @@ function renderMoneySummaryCards(){
   const overdue=data.bills.filter(b=>{
     if(b.status==='Paid'||b.status==='Scheduled') return false;
     if(!b.dueDate) return false;
-    if(isZeroBalanceCard(b)) return false;
+    if(isZeroBalanceCard(b)||isNothingDueNow(b)) return false;
     if(_hasPaidTxnThisMo(b)) return false;
     return b.dueDate<todayStr;
   });
@@ -4586,7 +4593,7 @@ function renderMoneySummaryCards(){
   const dueSoon=data.bills.filter(b=>{
     if(b.status==='Paid'||b.status==='Scheduled') return false;
     if(!b.dueDate) return false;
-    if(isZeroBalanceCard(b)) return false;
+    if(isZeroBalanceCard(b)||isNothingDueNow(b)) return false;
     if(_hasPaidTxnThisMo(b)) return false;
     return b.dueDate>=todayStr&&b.dueDate<=in7Str;
   });
