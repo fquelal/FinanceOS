@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.5.0';
+const APP_VERSION='v2.5.2';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
@@ -3246,38 +3246,75 @@ function confirmScheduleExpense(){
   doMark();
 }
 
-// ── Paid early (auto-log expense paid outside the app) ──────────
-// Logs a Bill Payment for the CURRENT month with accountId:0 and prepaid:true. No account
-// is touched (accountId 0 is skipped by every balance adjustment/reversal), but the
-// autoLogRef transaction makes the item show Paid, drops it from Scheduled/Committed, and
-// stops runAutoLog from deducting it again this month. Next month auto-logs as normal.
-function findPaidEarlyTxn(e){
-  const mo=today().slice(0,7);
+// ── Paid early (auto-log expense paid ahead of its date) ────────
+// Records the chosen month (current or future) as Paid so the auto-log skips it. Default:
+// the payment is deducted from the item's auto-log account NOW (you are paying now, so the
+// balance drops now). Alternative: "no balance change" for when the account balance in the
+// app already reflects the payment (e.g. it was caught by a reconciliation).
+// The transaction is dated the 1st of a future month (today for the current month) so the
+// autoLogRef+month checks (runAutoLog, status, Scheduled totals) see that month as paid;
+// the note records the real payment date. Delete/Undo credit the account back via accountId.
+function _paidEarlyDate(key){
+  return key===today().slice(0,7)?today():(key+'-01');
+}
+function findPaidEarlyTxn(e,key){
+  const mo=key||today().slice(0,7);
   return data.transactions.find(tx=>tx.prepaid&&tx.autoLogRef===e.id&&tx.date&&tx.date.slice(0,7)===mo);
 }
-function markExpensePaidEarly(id){
-  const e=data.expenses.find(x=>x.id===id);if(!e)return;
-  const mo=today().slice(0,7);
-  const already=data.transactions.some(tx=>tx.autoLogRef===e.id&&tx.date&&tx.date.slice(0,7)===mo);
-  if(already){showToast('Already logged this month','error');return;}
+function _recordPaidEarly(e,mo,deduct){
+  const acId=e.autoLogAccountId||getDefaultAccountId()||0;
+  const useAcct=deduct&&acId?acId:0;
+  if(useAcct) adjustAccountBalance(useAcct,-e.amount);
   data.transactions.push({
     id:Date.now()+Math.random(),
     description:e.description||e.category,
     amount:e.amount,type:'Bill Payment',
-    date:today(),accountId:0,
+    date:_paidEarlyDate(mo),accountId:useAcct,
+    methodLabel:useAcct?((data.accounts||[]).find(a=>a.id===useAcct)?.name||''):'',
     category:e.category,
     autoLogRef:e.id,prepaid:true,
-    note:'Paid early - already out of your bank, no balance change'
+    note:'Paid early on '+today()+(mo!==today().slice(0,7)?' for '+mo:'')+(useAcct?'':' - no balance change')
   });
-  saveData();renderSections('bills','insights');
-  showToast((e.description||e.category)+' marked paid - no balance change');
+  saveData();renderSections('bills','insights','networth');
+  showToast((e.description||e.category)+' marked paid'+(useAcct?' - '+usd(e.amount)+' deducted':' - no balance change'));
 }
-function undoExpensePaidEarly(id){
+function markExpensePaidEarly(id,key){
   const e=data.expenses.find(x=>x.id===id);if(!e)return;
-  const tx=findPaidEarlyTxn(e);
+  const mo=key||today().slice(0,7);
+  if(mo<today().slice(0,7)){showToast('Only the current or a future month','error');return;}
+  const already=data.transactions.some(tx=>tx.autoLogRef===e.id&&tx.date&&tx.date.slice(0,7)===mo);
+  if(already){showToast('Already logged for that month','error');return;}
+  const acId=e.autoLogAccountId||getDefaultAccountId()||0;
+  const acName=((data.accounts||[]).find(a=>a.id===acId)||{}).name||'your account';
+  const bal=acId?getAccountBalance(acId):null;
+  const warn=(bal!==null&&e.amount>bal)?' This would overdraw it by '+usd(e.amount-bal)+'.':'';
+  showConfirm({
+    icon:'💸',title:'Pay '+(e.description||e.category)+' early?',
+    msg:'Deduct '+usd(e.amount)+' from '+acName+' now and mark '+mo+' as paid.'+warn,
+    okLabel:'Deduct '+usd(e.amount)+' now',
+    okStyle:'background:var(--green);color:#000',
+    onOk:()=>_recordPaidEarly(e,mo,true),
+    onCancel:()=>setTimeout(()=>{
+      // Second chance: the money may already be reflected in the app's balance.
+      // (Deferred: _confirmCancel clears the callback right after onCancel returns.)
+      showConfirm({
+        icon:'🧾',title:'Already counted in your balance?',
+        msg:'Mark '+mo+' as paid WITHOUT changing any balance. Use this only if the app balance already reflects this payment.',
+        okLabel:'Mark paid, no change',
+        okStyle:'background:var(--accent);color:#fff',
+        onOk:()=>_recordPaidEarly(e,mo,false)
+      });
+    },0)
+  });
+}
+function undoExpensePaidEarly(id,key){
+  const e=data.expenses.find(x=>x.id===id);if(!e)return;
+  const tx=findPaidEarlyTxn(e,key);
   if(!tx)return;
+  // Credit back whatever this payment deducted (accountId 0 = nothing was deducted).
+  if(tx.accountId) adjustAccountBalance(tx.accountId,tx.amount);
   data.transactions=data.transactions.filter(t=>t!==tx);
-  saveData();renderSections('bills','insights');
+  saveData();renderSections('bills','insights','networth');
   showToast('Paid early removed');
 }
 function undoExpensePaid(id){
@@ -4517,7 +4554,9 @@ function renderMoneySummaryCards(){
 
   const viewScheduledAmt=isFuture
     ? viewBills.filter(b=>b.autoLog&&b.autoLogAccountId).reduce((s,b)=>s+(b.scheduledAmount||b.amount||0),0)
-      + viewExps.filter(e=>e.autoLog&&e.autoLogAccountId).reduce((s,e)=>s+e.amount,0)
+      + viewExps.filter(e=>e.autoLog&&e.autoLogAccountId
+          &&!data.transactions.some(tx=>tx.prepaid&&tx.autoLogRef===e.id&&tx.date&&tx.date.slice(0,7)===viewMonth)
+        ).reduce((s,e)=>s+e.amount,0)
     : viewBills.filter(b=>{
         if(b.autoLog&&b.autoLogAccountId) return b.status!=='Paid'&&!b._userCancelled;
         return b.status==='Scheduled'&&b.dueDate&&b.dueDate.slice(0,7)===viewMonth;
@@ -5125,16 +5164,16 @@ function renderBills(){
     const statusBadge='<span style="font-size:12px;font-weight:700;padding:2px 8px;border-radius:20px;background:'+sc+'22;color:'+sc+'">'+eff+'</span>';
     const subLine=(useDate?'Due: '+fmtDate(useDate):'')+(e.frequency&&e.frequency!=='One-time'?' · '+e.frequency:'')+(e.category?' · '+e.category:'');
     let actionBtns='';
-    if(e.autoLog&&isCurrentMonth){
+    if(e.autoLog&&showKey>=currentMonth){
       // Auto-log items have no manual flow, but a payment made outside the app (e.g. rent
       // sent early) would otherwise be deducted again on the 1st. "Paid early" records it
       // as paid for this month WITHOUT touching any account balance.
       if(eff==='Scheduled'){
         actionBtns='<button class="btn btn-sm" style="background:rgba(34,197,94,.15);color:var(--green)"'
-          +' onclick="event.stopPropagation();markExpensePaidEarly('+e.id+')">Paid early</button>';
-      } else if(findPaidEarlyTxn(e)){
+          +' onclick="event.stopPropagation();markExpensePaidEarly('+e.id+',\''+showKey+'\')">Paid early</button>';
+      } else if(findPaidEarlyTxn(e,showKey)){
         actionBtns='<button class="btn btn-sm" style="background:rgba(255,255,255,.06);color:var(--muted)"'
-          +' onclick="event.stopPropagation();undoExpensePaidEarly('+e.id+')">Undo paid early</button>';
+          +' onclick="event.stopPropagation();undoExpensePaidEarly('+e.id+',\''+showKey+'\')">Undo paid early</button>';
       }
     }
     if(!e.autoLog){
