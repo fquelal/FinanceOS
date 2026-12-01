@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.5.2';
+const APP_VERSION='v2.5.3';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';

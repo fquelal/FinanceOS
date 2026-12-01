@@ -681,7 +681,7 @@
         <div class="about-cards">
           <div class="about-card">
             <div class="about-card-top"><div class="about-card-icon">&#129354;</div><div><div class="about-card-title">Monthly Health Card</div></div></div>
-            <div class="about-card-desc">At the top of Money you get a live health score for the month &mdash; Healthy, Caution, or At Risk. It shows overdue count, bills due this week, and net month in one glance.</div>
+            <div class="about-card-desc">At the top of Money, a ledger walks your default account through the month: Current Balance, minus Scheduled payments, minus Pending bills, plus Expected Income, down to End of Month. A Healthy, Caution, or At Risk label sums it up, with overdue bills and what is due this week underneath.</div>
             <div class="about-card-q">"How is my month looking financially?"</div>
             <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
           </div>
@@ -701,6 +701,12 @@
             <div class="about-card-top"><div class="about-card-icon">&#128198;</div><div><div class="about-card-title">Calendar View</div></div></div>
             <div class="about-card-desc">Switch to Calendar view to see paychecks and bills plotted by date. Income chips are color-coded by status (Expected, Received, Missed). Bill chips are color-coded by due status.</div>
             <div class="about-card-q">"When are my bills and paychecks this month?"</div>
+            <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#128184;</div><div><div class="about-card-title">Paid Early (Rent &amp; Other Auto-Log Items)</div></div></div>
+            <div class="about-card-desc">Sending rent a few months ahead? Open that month in Money, tap the auto-log item, and hit <strong>Paid early</strong>. The app deducts it from your account now, marks that month Paid, and skips it when the 1st arrives. If your balance already reflects the payment, choose Cancel on the first prompt and mark it paid with no change. Undo paid early reverses it.</div>
+            <div class="about-card-q">"I paid rent early &mdash; how do I stop it being deducted again?"</div>
             <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
           </div>
         </div>
@@ -723,7 +729,7 @@
           </div>
           <div class="about-card">
             <div class="about-card-top"><div class="about-card-icon">&#9989;</div><div><div class="about-card-title">Track Received vs Missed</div></div></div>
-            <div class="about-card-desc">Mark each paycheck as Received or Missed directly from the Money list. Status is stored per-occurrence &mdash; marking one paycheck received doesn't affect the others.</div>
+            <div class="about-card-desc">Mark each paycheck as Received or Missed directly from the Money list. Status is stored per-occurrence &mdash; marking one paycheck received doesn't affect the others. Missed is there for a late or skipped payday; Received deposits it into the linked account.</div>
             <div class="about-card-q">"How do I know which paychecks have actually cleared?"</div>
             <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
           </div>
@@ -757,6 +763,24 @@
             <div class="about-card-q">"How do I jump to Chase to pay my credit card?"</div>
             <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
           </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#128179;</div><div><div class="about-card-title">Payment Options</div></div></div>
+            <div class="about-card-desc">When you pay a card or loan, choose Minimum, Statement Balance (no interest), the Debt Plan amount for your chosen method, Pay in Full, or a custom amount. Interest is calculated from the actual days since your last payment, so the preview matches what is charged.</div>
+            <div class="about-card-q">"How much should I pay this month?"</div>
+            <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#128722;</div><div><div class="about-card-title">Spending Cards vs Debt</div></div></div>
+            <div class="about-card-desc">Mark a card as a Spending Card if you pay it off every month (gas, groceries). It stays out of the Debt Planner and defaults to Statement Balance. A spending card at $0 owes nothing, so it won't show as overdue or reduce your Committed Balance.</div>
+            <div class="about-card-q">"Why is my paid-in-full card in my debt list?"</div>
+            <button class="about-card-goto" onclick="show('networth',null);closeSidebar()">Go to Accounts &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#9989;</div><div><div class="about-card-title">Paid-Off Debts</div></div></div>
+            <div class="about-card-desc">Once a card or loan hits $0 it drops off your bill list and totals. In the month you paid it off, it still appears as Paid with the real amount, so your history stays accurate.</div>
+            <div class="about-card-q">"Where did my paid-off card go?"</div>
+            <button class="about-card-goto" onclick="show('bills',null);closeSidebar()">Go to Money &#8594;</button>
+          </div>
         </div>
       </div>
 
@@ -765,15 +789,9 @@
         <div class="about-cards">
           <div class="about-card">
             <div class="about-card-top"><div class="about-card-icon">&#128200;</div><div><div class="about-card-title">Cash Flow Chart</div></div></div>
-            <div class="about-card-desc">Insights &rarr; Cash Flow shows a monthly trend chart with Money In vs Money Out lines, followed by a detailed breakdown of every income source and outgoing item for the current month.</div>
+            <div class="about-card-desc">Insights &rarr; Cash Flow shows a monthly trend chart with Money In vs Money Out. Tap the left or right edge of the chart to page back through earlier months. Past months show what you actually paid, not today's scheduled amount. A detailed breakdown of every income source and outgoing item follows.</div>
             <div class="about-card-q">"Am I spending more than I earn month to month?"</div>
             <button class="about-card-goto" onclick="showSub('cashflow','insights');closeSidebar()">Go to Cash Flow &#8594;</button>
-          </div>
-          <div class="about-card">
-            <div class="about-card-top"><div class="about-card-icon">&#128083;</div><div><div class="about-card-title">Spending Anomalies</div></div></div>
-            <div class="about-card-desc">The Spending tab automatically flags categories where you spent significantly more than your recent average. Great for catching lifestyle creep before it becomes a habit.</div>
-            <div class="about-card-q">"Did I overspend somewhere this month?"</div>
-            <button class="about-card-goto" onclick="showSub('insights','insights');closeSidebar()">Go to Spending &#8594;</button>
           </div>
           <div class="about-card">
             <div class="about-card-top"><div class="about-card-icon">&#128185;</div><div><div class="about-card-title">APY Interest Tracking</div></div></div>
@@ -785,6 +803,24 @@
             <div class="about-card-top"><div class="about-card-icon">&#127968;</div><div><div class="about-card-title">Home Equity Tracking</div></div></div>
             <div class="about-card-desc">Link a property asset to its mortgage loan. The asset card automatically shows your home value, remaining mortgage, and current equity side by side &mdash; updates as you make payments.</div>
             <div class="about-card-q">"How much equity do I have in my house?"</div>
+            <button class="about-card-goto" onclick="show('networth',null);closeSidebar()">Go to Accounts &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#128202;</div><div><div class="about-card-title">Stat Strip &amp; Account Chips</div></div></div>
+            <div class="about-card-desc">At the top of every Insights tab: Assets, Debt, Payments (what is still due this month), and Net Worth. Tap it to open your account chips. It stays in place as you switch between Cash Flow, Debt, Spending, and Log.</div>
+            <div class="about-card-q">"Where is my net worth?"</div>
+            <button class="about-card-goto" onclick="showSub('cashflow','insights');closeSidebar()">Go to Insights &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#9878;&#65039;</div><div><div class="about-card-title">Reconcile to Your Bank</div></div></div>
+            <div class="about-card-desc">Tap Reconcile on an account, enter your real bank balance, and pick a reason such as Bank fee, Interest earned, or Missing purchase. The app logs the difference as a signed adjustment. If the gap is a payment you made, log that payment instead of reconciling it as Unknown.</div>
+            <div class="about-card-q">"My balance is off from my bank &mdash; how do I fix it?"</div>
+            <button class="about-card-goto" onclick="show('networth',null);closeSidebar()">Go to Accounts &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#128190;</div><div><div class="about-card-title">Backup &amp; Restore</div></div></div>
+            <div class="about-card-desc">Export saves your whole app as a .json file you can restore on any device with Import. Do it regularly, since data lives only on this device. Export to Excel / Numbers gives you a spreadsheet copy.</div>
+            <div class="about-card-q">"How do I move my data to a new phone?"</div>
             <button class="about-card-goto" onclick="show('networth',null);closeSidebar()">Go to Accounts &#8594;</button>
           </div>
         </div>
@@ -800,7 +836,9 @@
         <div class="about-tip">&#128161; <strong>Enter original loan amounts.</strong> When adding a car loan or student loan, fill in the Original Loan Amount field. The Debt Planner shows exactly how much progress you have made paying it down.</div>
         <div class="about-tip">&#128161; <strong>The Debt Planner sorts 0% promos last on purpose.</strong> In Avalanche mode, 0% cards go to the bottom &mdash; that's correct. Let them ride free while you attack high-APR debt first.</div>
         <div class="about-tip">&#128161; <strong>Undo any delete.</strong> Deleted something by accident? A purple undo bar appears for 8 seconds at the bottom of the screen. Tap it to restore.</div>
-        <div class="about-tip">&#128161; <strong>Export before big changes.</strong> Use Settings &rarr; Export to Excel to save a backup before loading demo data or resetting the app.</div>
+        <div class="about-tip">&#128161; <strong>Export before big changes.</strong> Use Export for a .json backup you can Import later, before loading demo data or resetting the app.</div>
+        <div class="about-tip">&#128161; <strong>Log early payments, don't reconcile them.</strong> If you pay rent or a bill ahead of time, use Paid early (or log the payment) so your balance and the next auto-log stay correct. Reconciling the gap as Unknown hides it.</div>
+        <div class="about-tip">&#128161; <strong>Reconcile after real events.</strong> A bank fee or interest posting changes your real balance. Reconcile with the matching reason so your history explains every adjustment.</div>
       </div>
 
       <div class="about-version" id="about-version-text">FinanceOS &bull; Built for personal use &bull; Data never leaves your device &bull; 2026</div>
