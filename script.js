@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.4.9';
+const APP_VERSION='v2.5.0';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
@@ -3246,6 +3246,40 @@ function confirmScheduleExpense(){
   doMark();
 }
 
+// ── Paid early (auto-log expense paid outside the app) ──────────
+// Logs a Bill Payment for the CURRENT month with accountId:0 and prepaid:true. No account
+// is touched (accountId 0 is skipped by every balance adjustment/reversal), but the
+// autoLogRef transaction makes the item show Paid, drops it from Scheduled/Committed, and
+// stops runAutoLog from deducting it again this month. Next month auto-logs as normal.
+function findPaidEarlyTxn(e){
+  const mo=today().slice(0,7);
+  return data.transactions.find(tx=>tx.prepaid&&tx.autoLogRef===e.id&&tx.date&&tx.date.slice(0,7)===mo);
+}
+function markExpensePaidEarly(id){
+  const e=data.expenses.find(x=>x.id===id);if(!e)return;
+  const mo=today().slice(0,7);
+  const already=data.transactions.some(tx=>tx.autoLogRef===e.id&&tx.date&&tx.date.slice(0,7)===mo);
+  if(already){showToast('Already logged this month','error');return;}
+  data.transactions.push({
+    id:Date.now()+Math.random(),
+    description:e.description||e.category,
+    amount:e.amount,type:'Bill Payment',
+    date:today(),accountId:0,
+    category:e.category,
+    autoLogRef:e.id,prepaid:true,
+    note:'Paid early - already out of your bank, no balance change'
+  });
+  saveData();renderSections('bills','insights');
+  showToast((e.description||e.category)+' marked paid - no balance change');
+}
+function undoExpensePaidEarly(id){
+  const e=data.expenses.find(x=>x.id===id);if(!e)return;
+  const tx=findPaidEarlyTxn(e);
+  if(!tx)return;
+  data.transactions=data.transactions.filter(t=>t!==tx);
+  saveData();renderSections('bills','insights');
+  showToast('Paid early removed');
+}
 function undoExpensePaid(id){
   const e=data.expenses.find(x=>x.id===id);if(!e)return;
   e.paidMonth=null;
@@ -5091,6 +5125,18 @@ function renderBills(){
     const statusBadge='<span style="font-size:12px;font-weight:700;padding:2px 8px;border-radius:20px;background:'+sc+'22;color:'+sc+'">'+eff+'</span>';
     const subLine=(useDate?'Due: '+fmtDate(useDate):'')+(e.frequency&&e.frequency!=='One-time'?' · '+e.frequency:'')+(e.category?' · '+e.category:'');
     let actionBtns='';
+    if(e.autoLog&&isCurrentMonth){
+      // Auto-log items have no manual flow, but a payment made outside the app (e.g. rent
+      // sent early) would otherwise be deducted again on the 1st. "Paid early" records it
+      // as paid for this month WITHOUT touching any account balance.
+      if(eff==='Scheduled'){
+        actionBtns='<button class="btn btn-sm" style="background:rgba(34,197,94,.15);color:var(--green)"'
+          +' onclick="event.stopPropagation();markExpensePaidEarly('+e.id+')">Paid early</button>';
+      } else if(findPaidEarlyTxn(e)){
+        actionBtns='<button class="btn btn-sm" style="background:rgba(255,255,255,.06);color:var(--muted)"'
+          +' onclick="event.stopPropagation();undoExpensePaidEarly('+e.id+')">Undo paid early</button>';
+      }
+    }
     if(!e.autoLog){
       if(eff==='Paid'){
         actionBtns='<button class="btn btn-sm" style="background:rgba(255,255,255,.06);color:var(--muted)"'
