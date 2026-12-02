@@ -204,7 +204,7 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
           <div style="flex:1">
             <div style="font-size:12px;font-weight:700;color:var(--accent2);margin-bottom:6px">📉 How the Debt Planner works</div>
-            <div style="font-size:12px;color:var(--muted);line-height:1.6"><strong style="color:var(--text)">Avalanche</strong> — pays off highest APR first. Saves the most interest overall.<br><strong style="color:var(--text)">Snowball</strong> — pays off smallest balance first. Builds momentum with quick wins.</div>
+            <div style="font-size:12px;color:var(--muted);line-height:1.6"><strong style="color:var(--text)">Avalanche</strong> — pays off highest APR first. Saves the most interest overall.<br><strong style="color:var(--text)">Snowball</strong> — pays off smallest balance first. Builds momentum with quick wins.<br><strong style="color:var(--text)">Deadline Smart</strong> — interest-bearing debts first, with 0% promo purchases paid on a schedule so they clear before their deadline.</div>
           </div>
           <button onclick="dismissDebtInfo()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:0;flex-shrink:0;line-height:1">✕</button>
         </div>
@@ -222,9 +222,10 @@
         <!-- Debt-Free Countdown -->
         <div id="debt-countdown-wrap" class="mb-16"></div>
         <div class="mb-16">
-          <div class="plan-toggle">
-            <button id="btn-avalanche" class="active" onclick="setMethod('avalanche')"><span data-i18n="Avalanche">Avalanche</span><span id="chk-avalanche" class="method-active-chk">&#10003; Active</span></button>
-            <button id="btn-snowball" onclick="setMethod('snowball')"><span data-i18n="Snowball">Snowball</span><span id="chk-snowball" class="method-active-chk" style="display:none">&#10003; Active</span></button>
+          <div class="plan-toggle" style="width:100%">
+            <button id="btn-avalanche" class="active" onclick="setMethod('avalanche')" style="flex:1;justify-content:center;padding:7px 6px"><span data-i18n="Avalanche">Avalanche</span><span id="chk-avalanche" class="method-active-chk">&#10003;</span></button>
+            <button id="btn-snowball" onclick="setMethod('snowball')" style="flex:1;justify-content:center;padding:7px 6px"><span data-i18n="Snowball">Snowball</span><span id="chk-snowball" class="method-active-chk" style="display:none">&#10003;</span></button>
+            <button id="btn-deadline" onclick="setMethod('deadline')" style="flex:1;justify-content:center;padding:7px 6px"><span data-i18n="Deadline Smart">Deadline Smart</span><span id="chk-deadline" class="method-active-chk" style="display:none">&#10003;</span></button>
           </div>
           <div id="method-current" style="font-size:13px;font-weight:700;color:var(--text);margin-top:8px"></div>
           <div id="method-desc" style="font-size:13px;color:var(--muted);margin-bottom:16px"></div>
@@ -257,6 +258,7 @@
           <div style="margin-top:4px;font-size:11px;color:var(--muted);font-weight:600" id="debt-progress-eta"></div>
         </div>
         <div class="summary-grid" id="debt-summary"></div>
+        <div id="debt-promo-plan" style="display:none"></div>
         <div id="debt-list"></div>
 
         <!-- Promo Simulator -->
@@ -741,7 +743,7 @@
         <div class="about-cards">
           <div class="about-card">
             <div class="about-card-top"><div class="about-card-icon">&#128201;</div><div><div class="about-card-title">Debt Planner</div></div></div>
-            <div class="about-card-desc">Choose Avalanche (highest APR first) or Snowball (smallest balance first). See your exact payoff date and how much interest you'll save versus the other method.</div>
+            <div class="about-card-desc">Choose Avalanche (highest APR first), Snowball (smallest balance first) or Deadline Smart (interest-bearing debts first, with 0% promo purchases paid on time so they never turn into deferred interest). See your exact payoff date and how much interest you'll save.</div>
             <div class="about-card-q">"When will I be debt-free?"</div>
             <button class="about-card-goto" onclick="show('debt',null);closeSidebar()">Go to Debt Planner &#8594;</button>
           </div>
@@ -834,7 +836,7 @@
         <div class="about-tip">&#128161; <strong>Add a website URL to every bill.</strong> Edit a bill and fill in the Website field. When you go to schedule a payment, a Go to Website button opens your biller directly so you can pay and come back to confirm.</div>
         <div class="about-tip">&#128161; <strong>Use transfers for savings contributions.</strong> Moving money to your emergency fund or HYSA? Use the Transfer tile in Quick Update &mdash; it moves the balance correctly and won't inflate your spending stats.</div>
         <div class="about-tip">&#128161; <strong>Enter original loan amounts.</strong> When adding a car loan or student loan, fill in the Original Loan Amount field. The Debt Planner shows exactly how much progress you have made paying it down.</div>
-        <div class="about-tip">&#128161; <strong>The Debt Planner sorts 0% promos last on purpose.</strong> In Avalanche mode, 0% cards go to the bottom &mdash; that's correct. Let them ride free while you attack high-APR debt first.</div>
+        <div class="about-tip">&#128161; <strong>The Debt Planner sorts 0% promos last on purpose.</strong> In Avalanche mode, 0% cards go to the bottom &mdash; that's correct. Let them ride free while you attack high-APR debt first. If a promo has a deadline, switch to Deadline Smart: it schedules each promo purchase separately so none expires with a balance.</div>
         <div class="about-tip">&#128161; <strong>Undo any delete.</strong> Deleted something by accident? A purple undo bar appears for 8 seconds at the bottom of the screen. Tap it to restore.</div>
         <div class="about-tip">&#128161; <strong>Export before big changes.</strong> Use Export for a .json backup you can Import later, before loading demo data or resetting the app.</div>
         <div class="about-tip">&#128161; <strong>Log early payments, don't reconcile them.</strong> If you pay rent or a bill ahead of time, use Paid early (or log the payment) so your balance and the next auto-log stay correct. Reconciling the gap as Unknown hides it.</div>

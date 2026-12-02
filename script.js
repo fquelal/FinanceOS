@@ -1,10 +1,12 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.5.3';
+const APP_VERSION='v2.5.4';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
 let debtMethod='avalanche';
+const DEBT_METHODS=['avalanche','snowball','deadline'];
+const DEBT_METHOD_LABELS={avalanche:'Avalanche',snowball:'Snowball',deadline:'Deadline Smart'};
 let appLang='en';
 const LANG_KEY='financeOS_lang';
 const BACKUP_KEY='financeOS_lastBackup';
@@ -139,6 +141,7 @@ const TRANSLATIONS={
     'Available for Debt Payments':'Disponible para Deudas',
     'Avalanche':'Avalancha',
     'Snowball':'Bola de Nieve',
+    'Deadline Smart':'Plazo Inteligente',
     'Total Debt':'Deuda Total',
     'Payoff Time':'Tiempo de Pago',
     'Total Interest':'Interes Total',
@@ -473,7 +476,7 @@ function loadData(){
     if(!data._pendingTransfers) data._pendingTransfers=[];
     if(!data.goals) data.goals=[];
     // Restore debt payoff method (Avalanche/Snowball), defaulting for older data
-    if(!data.debtMethod) data.debtMethod='avalanche';
+    if(!DEBT_METHODS.includes(data.debtMethod)) data.debtMethod='avalanche';
     debtMethod=data.debtMethod;
     // Ensure reconciliation fields on accounts
     (data.accounts||[]).forEach(a=>{ if(!a.lastReconciled) a.lastReconciled=null; });
@@ -783,7 +786,7 @@ function importData(skipConfirm){
           if(Array.isArray(parsed[k])) valid[k]=parsed[k];
         });
         // Carry over debt payoff method preference (default for older backups without it)
-        valid.debtMethod=(parsed.debtMethod==='snowball')?'snowball':'avalanche';
+        valid.debtMethod=DEBT_METHODS.includes(parsed.debtMethod)?parsed.debtMethod:'avalanche';
         debtMethod=valid.debtMethod;
         const doImport=()=>{
           data=valid;
@@ -3857,14 +3860,19 @@ function fmtSchedDate(dateStr){
 
 // ── DEBT PLANNER ENGINE ──────────────────────────
 function setMethod(m){
+  if(!DEBT_METHODS.includes(m)) m='avalanche';
   debtMethod=m;
   data.debtMethod=m;
-  $('btn-avalanche').classList.toggle('active',m==='avalanche');
-  $('btn-snowball').classList.toggle('active',m==='snowball');
-  $('chk-avalanche').style.display=m==='avalanche'?'inline':'none';
-  $('chk-snowball').style.display=m==='snowball'?'inline':'none';
+  syncMethodButtons(m);
   saveData();
   renderDebt();
+}
+function syncMethodButtons(m){
+  DEBT_METHODS.forEach(k=>{
+    const b=$('btn-'+k), c=$('chk-'+k);
+    if(b) b.classList.toggle('active',m===k);
+    if(c) c.style.display=m===k?'inline':'none';
+  });
 }
 
 // APR the planner should use for a debt on a given projected payment date.
@@ -3876,20 +3884,127 @@ function planAprFor(d, dateStr){
   return d.apr||0;
 }
 
+// ── PROMO-AWARE PLANNING HELPERS ─────────────────────────────
+// Purchase-level promos (deferred / installment) still owing on a card, soonest end first.
+// Capped so they never add up to more than the card's balance.
+function getPlanPromoLines(billId, balance){
+  if(billId==null) return [];
+  let left=(balance==null)?Infinity:balance;
+  const out=[];
+  data.transactions
+    .filter(tx=>tx.cardId===billId&&tx.promoType&&tx.promoEnd&&tx.amount>0)
+    .map(tx=>{
+      const paid=data.transactions.filter(t=>t.promoRef===tx.id).reduce((s,t)=>s+t.amount,0);
+      return {tx, remaining:Math.max(0,tx.amount-paid), end:tx.promoEnd};
+    })
+    .filter(p=>p.remaining>0.01)
+    .sort((a,b)=>a.end<b.end?-1:(a.end>b.end?1:0))
+    .forEach(p=>{
+      const take=parseFloat(Math.min(p.remaining,left).toFixed(2));
+      if(take>0.01){ out.push({tx:p.tx,remaining:take,end:p.end}); left-=take; }
+    });
+  return out;
+}
+
+// A debt's balance split into the regular (interest-bearing) part and its promo purchases.
+// Payments reduce the regular part first, then promos soonest-ending first.
+function buildPlanParts(d){
+  const lines=getPlanPromoLines(d.id,d.balance);
+  const promoTot=lines.reduce((s,p)=>s+p.remaining,0);
+  const reg=parseFloat(Math.max(0,d.balance-promoTot).toFixed(2));
+  const parts=[];
+  if(reg>0.005||!lines.length) parts.push({kind:'reg',bal:reg});
+  lines.forEach(p=>parts.push({kind:'promo',bal:p.remaining,end:p.end,tx:p.tx}));
+  return parts;
+}
+
+// Monthly APR basis for one part of a debt on a given payment date. A promo purchase is 0%
+// until its end date, then falls back to the card's regular APR.
+function partAprFor(d, part, dateStr){
+  if(part.kind==='promo'){
+    if(part.end && dateStr && dateStr>part.end) return (d.afterApr!=null?d.afterApr:d.apr)||0;
+    return 0;
+  }
+  return planAprFor(d,dateStr);
+}
+
+function _planAddDays(dateStr,n){
+  const d=new Date(dateStr+'T12:00:00');
+  d.setDate(d.getDate()+n);
+  return d.toISOString().split('T')[0];
+}
+function _planBillId(d){ return d.billId!=null?d.billId:d.id; }
+
+// Deadline Smart: a card with promo purchases becomes one line for its regular balance plus one
+// line per promo purchase, so each promo can be given its own deadline.
+function buildDeadlineLines(debts){
+  const out=[];
+  debts.forEach(b=>{
+    const lines=getPlanPromoLines(b.id,b.balance);
+    const billLevelPromo=!!(b.promoEndDate&&b.regularApr!=null&&b.promoEndDate>=today());
+    if(!lines.length&&!billLevelPromo){ out.push({...b,billId:b.id,cardName:b.name,lineKind:'single'}); return; }
+    const promoTot=lines.reduce((s,p)=>s+p.remaining,0);
+    const regBal=parseFloat(Math.max(0,b.balance-promoTot).toFixed(2));
+    const base={...b,billId:b.id,cardName:b.name,
+      groupTotal:Math.max(b.scheduledAmount||0,b.amount||0),groupMin:b.amount||0,groupStatus:b.status};
+    if(regBal>0.005){
+      out.push({...base,balance:regBal,scheduledAmount:0,
+        lineKind:billLevelPromo?'promo':'regular',lineEnd:billLevelPromo?b.promoEndDate:undefined});
+    }
+    lines.forEach(p=>{
+      out.push({...base,id:b.id+'-p'+p.tx.id,
+        name:b.name+' — '+(p.tx.description||'Promo purchase'),
+        balance:p.remaining,apr:0,afterApr:b.apr,amount:0,scheduledAmount:0,noInterestPayment:false,
+        lineKind:'promo',lineEnd:p.end,lineTx:p.tx,promoEndDate:undefined,regularApr:undefined});
+    });
+  });
+  return out;
+}
+
 // opts.unlockId: treat this one bill as unlocked in month 1 even if Scheduled
 // (used by the payment modal so editing a scheduled payment still shows what
 // the plan would put there).
+//
+// Methods: avalanche (highest APR first), snowball (lowest balance first), deadline
+// ("Deadline Smart": interest-bearing debts first by APR, each promo purchase on its own
+// line with even monthly payments so it clears a week before its end date).
+// For every method, interest is charged only on the non-promo part of a card.
 function calcDebtPlan(debts, extra, opts){
   opts=opts||{};
+  const isDL=(debtMethod==='deadline');
+  const source=isDL?buildDeadlineLines(debts):debts;
   // Clone debts preserving original min payments.
   // lockFirst: a debt whose current payment is already Scheduled (manually or via
   // auto-log) is fixed at that amount for month 1 - the plan doesn't pile
   // leftover cash onto a payment that's already been set.
-  let items=debts.map(d=>({...d,bal:d.balance,minPay:Math.max(d.scheduledAmount||0,d.amount||0)||d.amount,skipInterest:!!d.noInterestPayment,
-    lockFirst:d.status==='Scheduled'&&d.id!==opts.unlockId}));
+  let items=source.map(d=>{
+    const parts=isDL
+      ?((d.lineTx)?[{kind:'promo',bal:d.balance,end:d.lineEnd,tx:d.lineTx}]:[{kind:'reg',bal:d.balance}])
+      :buildPlanParts(d);
+    return {...d,parts,bal:d.balance,
+      minPay:Math.max(d.scheduledAmount||0,d.amount||0)||d.amount||0,
+      skipInterest:!!d.noInterestPayment,
+      lockFirst:d.status==='Scheduled'&&_planBillId(d)!==opts.unlockId};
+  });
   // Sort by method
   if(debtMethod==='avalanche') items.sort((a,b)=>b.apr-a.apr);
+  else if(isDL) items.sort((a,b)=>{
+    const ka=a.lineEnd?1:0, kb=b.lineEnd?1:0;
+    if(ka!==kb) return ka-kb;
+    if(ka) return a.lineEnd<b.lineEnd?-1:(a.lineEnd>b.lineEnd?1:0);
+    return b.apr-a.apr;
+  });
   else items.sort((a,b)=>a.bal-b.bal);
+
+  // Deadline Smart: lines of one card share its minimum and its Scheduled lock
+  const groups={};
+  if(isDL) items.forEach(d=>{
+    if(d.lineKind==='single') return;
+    const k=_planBillId(d);
+    const g=groups[k]||(groups[k]={total:d.groupTotal||0,cardMin:d.groupMin||0,
+      lock:d.groupStatus==='Scheduled'&&k!==opts.unlockId,lines:[]});
+    g.lines.push(d);
+  });
 
   const totalMinPayment=items.reduce((s,d)=>s+d.minPay,0);
   const totalMonthly=totalMinPayment+extra;
@@ -3897,40 +4012,145 @@ function calcDebtPlan(debts, extra, opts){
   let totalInterestPaid=0;
   let carry=0;          // month-1 leftover that couldn't go anywhere because payments were locked
   let carriedExtra=0;
+  let promoReservedM1=0;
+  const promoMisses=[], promoShortfalls=[];
   const MAX_MONTHS=600;
   items.forEach(d=>d.sched=[]);
+
+  // Payment reduces the regular part first, then promo parts soonest-ending first
+  function applyToParts(d,x){
+    let left=x;
+    d.parts.forEach(p=>{
+      if(left<=0||p.bal<=0) return;
+      const t=Math.min(p.bal,left);
+      p.bal=parseFloat((p.bal-t).toFixed(2));
+      left=parseFloat((left-t).toFixed(2));
+    });
+    d.bal=parseFloat(d.parts.reduce((s,p)=>s+p.bal,0).toFixed(2));
+  }
+  // Payments left (this month included) dated on/before the cutoff, one week before the promo ends
+  function promoNeed(d,m){
+    const cutoff=_planAddDays(d.lineEnd,-7);
+    const due=d.dueDate||today();
+    let left=0;
+    for(let k=m;k<m+240;k++){
+      const dt=scheduleDateFor(due,d.recurring,k);
+      if(!dt||dt>cutoff) break;
+      left++;
+    }
+    const now=scheduleDateFor(due,d.recurring,m);
+    return {left,cutoff,late:!now||now>cutoff};
+  }
+  const evenAmt=(bal,n)=>n.left<=1?bal:parseFloat((Math.ceil(bal/n.left*100)/100).toFixed(2));
 
   while(items.some(d=>d.bal>0.01) && months<MAX_MONTHS){
     months++;
 
+    // A card's minimum keeps being owed while any of its lines is open
+    if(isDL) Object.values(groups).forEach(g=>{
+      g.lines.forEach(l=>{l._floor=0;});
+      const mainOpen=g.lines.some(l=>!l.lineTx&&l.bal>0.01);
+      const firstPromo=g.lines.find(l=>l.lineTx&&l.bal>0.01);
+      g.open=g.lines.some(l=>l.bal>0.01);
+      if(!mainOpen&&firstPromo) firstPromo._floor=g.cardMin;
+    });
+
     // Step 1: collect freed minimums from already-paid debts (cascade/roll effect)
-    const freedMinimums=items.filter(d=>d.bal<=0.01).reduce((s,d)=>s+d.minPay,0);
+    const freedMinimums=items.filter(d=>{
+      if(d.bal>0.01) return false;
+      if(isDL&&d.lineKind!=='single'&&!d.lineTx){ const g=groups[_planBillId(d)]; if(g&&g.open) return false; }
+      return true;
+    }).reduce((s,d)=>s+d.minPay,0);
     // Total available for focus debt = user extra + freed minimums + anything carried from month 1
     let available=parseFloat((extra+freedMinimums+carry).toFixed(2));
     carry=0;
 
-    // Step 2: pay interest + minimum on each active debt
+    // Step 2a: accrue interest on each active debt (regular part only; promo parts are 0% until they end)
     items.forEach(d=>{
-      if(d.bal<=0.01){d.bal=0;return;}
-      const date=scheduleDateFor(d.dueDate,d.recurring,months);
-      const monthlyRate=planAprFor(d,date)/100/12;
-      const interest=d.skipInterest?0:parseFloat((d.bal*monthlyRate).toFixed(2));
+      d._idle=false; d._lockPay=null; d._need=null;
+      if(d.bal<=0.01){d.bal=0;d.parts.forEach(p=>{p.bal=0;});d._idle=true;return;}
+      d._date=scheduleDateFor(d.dueDate,d.recurring,months);
+      let interest=0;
+      d.parts.forEach(p=>{
+        // A promo still unpaid on its end date has been missed
+        if(p.kind==='promo'&&p.end&&d._date&&d._date>p.end&&p.bal>0.01&&!p._miss){
+          p._miss=true;
+          promoMisses.push({id:d.id,billId:_planBillId(d),name:d.name,end:p.end,remaining:p.bal,month:months});
+        }
+        if(d.skipInterest) return;
+        const i=parseFloat((p.bal*partAprFor(d,p,d._date)/100/12).toFixed(2));
+        p.bal=parseFloat((p.bal+i).toFixed(2));
+        interest+=i;
+      });
+      interest=parseFloat(interest.toFixed(2));
       d.skipInterest=false; // only skip interest for the first scheduled month
       totalInterestPaid+=interest;
-      d.bal+=interest;
-      const pay=parseFloat(Math.min(d.minPay,d.bal).toFixed(2));
-      d.bal=parseFloat(Math.max(0,d.bal-pay).toFixed(2));
-      d.sched.push({month:months,date,payment:pay,interest,balance:d.bal,locked:months===1&&d.lockFirst});
+      d.bal=parseFloat(d.parts.reduce((s,p)=>s+p.bal,0).toFixed(2));
+      d._int=interest;
     });
+
+    // Month 1 of a Scheduled card: its scheduled amount is split between its lines
+    // (minimum first, then promo payments, the rest to the regular balance)
+    if(isDL&&months===1) Object.values(groups).forEach(g=>{
+      if(!g.lock) return;
+      let amt=g.total;
+      const act=g.lines.filter(l=>!l._idle);
+      act.forEach(l=>{l._lockPay=0;});
+      act.filter(l=>!l.lineTx).forEach(l=>{ const p=Math.min(l.minPay,amt,l.bal); l._lockPay=p; amt=parseFloat((amt-p).toFixed(2)); });
+      act.filter(l=>l.lineTx).forEach(l=>{ const p=Math.min(evenAmt(l.bal,promoNeed(l,1)),amt,l.bal); l._lockPay=p; amt=parseFloat((amt-p).toFixed(2)); });
+      act.filter(l=>!l.lineTx).forEach(l=>{ const p=Math.min(l.bal-l._lockPay,amt); l._lockPay+=p; amt=parseFloat((amt-p).toFixed(2)); });
+    });
+
+    // Step 2b: pay the minimum on each active debt
+    items.forEach(d=>{
+      if(d._idle) return;
+      const pay=parseFloat(Math.min(d._lockPay!=null?d._lockPay:(d.minPay+(d._floor||0)),d.bal).toFixed(2));
+      applyToParts(d,pay);
+      d.sched.push({month:months,date:d._date,payment:pay,interest:d._int,balance:d.bal,
+        locked:months===1&&d.lockFirst,base:pay});
+      if(isDL&&d.lineEnd&&!(months===1&&d.lockFirst)){ d._need=promoNeed(d,months); d._need.pre=parseFloat((d.bal+pay).toFixed(2)); }
+    });
+
+    // Step 2c (Deadline Smart): promo payments.
+    // Final payments are always made in full. Earlier months get an even share when the pool
+    // can cover it; otherwise only the minimum is paid until the final payment comes due.
+    if(isDL){
+      const timed=items.filter(d=>d._need&&d.bal>0.01);
+      timed.filter(d=>d._need.left<=1).forEach(d=>{
+        const row=d.sched[d.sched.length-1];
+        const topup=d.bal;
+        const covered=Math.min(available,topup);
+        applyToParts(d,topup);
+        row.payment=parseFloat((row.payment+topup).toFixed(2)); row.balance=d.bal; row.forced=true;
+        if(months===1) promoReservedM1+=topup;
+        if(topup-covered>0.009) promoShortfalls.push({id:d.id,name:d.name,date:row.date,amount:row.payment,
+          short:parseFloat((topup-covered).toFixed(2)),month:months});
+        available=parseFloat(Math.max(0,available-topup).toFixed(2));
+      });
+      timed.filter(d=>d._need.left>1&&d.bal>0.01).forEach(d=>{
+        const row=d.sched[d.sched.length-1];
+        const topup=Math.max(0,parseFloat((evenAmt(d._need.pre,d._need)-row.payment).toFixed(2)));
+        if(topup<=0.005) return;
+        if(topup>available+0.005){ row.minOnly=true; return; }
+        const t=Math.min(topup,d.bal);
+        applyToParts(d,t);
+        row.payment=parseFloat((row.payment+t).toFixed(2)); row.balance=d.bal;
+        if(months===1) promoReservedM1+=t;
+        available=parseFloat((available-t).toFixed(2));
+      });
+    }
 
     // Step 3: apply available (extra + freed) to focus debt in priority order,
     // skipping month-1 payments that are already locked in.
+    // Deadline Smart: leftover cash never goes to a 0% promo while interest-bearing debt is still open
+    const interestOpen=isDL&&items.some(x=>!x.lineEnd&&x.bal>0.01);
     for(let d of items){
       if(available<=0) break;
       if(d.bal<=0.01) continue;
       if(months===1&&d.lockFirst) continue;
+      if(interestOpen&&d.lineEnd) continue;
       const bonus=parseFloat(Math.min(available,d.bal).toFixed(2));
-      d.bal=parseFloat(Math.max(0,d.bal-bonus).toFixed(2));
+      applyToParts(d,bonus);
       const last=d.sched[d.sched.length-1];
       if(last){
         last.payment=parseFloat((last.payment+bonus).toFixed(2));
@@ -3952,7 +4172,7 @@ function calcDebtPlan(debts, extra, opts){
     // Whatever month 1 couldn't place rolls into month 2's pool
     if(months===1&&available>0.009){ carry=available; carriedExtra=available; }
   }
-  return{items,months,totalInterestPaid,totalMonthly,carriedExtra};
+  return{items,months,totalInterestPaid,totalMonthly,carriedExtra,promoMisses,promoShortfalls,promoReservedM1};
 }
 
 // Computes the current Debt Plan's recommended payment for one specific bill,
@@ -3981,14 +4201,15 @@ function getDebtPlanRecommendation(billId){
   const afterMins=totalIncome-totalExpenses-totalBillsPmt-getSpendingCardPayments()-totalDebtMins;
   const extra=Math.max(0,afterMins);
   const plan=calcDebtPlan(debts,extra,{unlockId:billId});
-  const item=plan.items.find(d=>d.id===billId);
-  if(!item||!item.sched||!item.sched.length) return null;
+  // Deadline Smart splits a card into several lines; the card's payment is the sum of its lines
+  const mine=plan.items.filter(d=>_planBillId(d)===billId&&d.sched&&d.sched.length);
+  if(!mine.length) return null;
   const priorityItem=plan.items[0];
   return{
-    amount:parseFloat(item.sched[0].payment.toFixed(2)),
-    isPriority:priorityItem.id===billId,
-    priorityName:priorityItem.name,
-    method:debtMethod==='avalanche'?'Avalanche':'Snowball'
+    amount:parseFloat(mine.reduce((s,d)=>s+d.sched[0].payment,0).toFixed(2)),
+    isPriority:_planBillId(priorityItem)===billId,
+    priorityName:priorityItem.cardName||priorityItem.name,
+    method:DEBT_METHOD_LABELS[debtMethod]||'Avalanche'
   };
 }
 
@@ -4020,14 +4241,13 @@ function renderDebt(){
 
   const desc={
     avalanche:'Sorted by highest APR first - focus payments on most expensive debt to minimize total interest paid.',
-    snowball:'Sorted by lowest balance first - knock out small debts quickly to build momentum and free up cash.'
+    snowball:'Sorted by lowest balance first - knock out small debts quickly to build momentum and free up cash.',
+    deadline:'Interest-bearing debts first (highest APR). Each 0% promo purchase gets even monthly payments so it is cleared a week before its deadline - if your budget cannot cover an even payment, it pays the minimum until the final payment comes due.'
   };
-  $('method-current').textContent='Currently using: '+(debtMethod==='avalanche'?'Avalanche':'Snowball');
+  const isDL=(debtMethod==='deadline');
+  $('method-current').textContent='Currently using: '+(DEBT_METHOD_LABELS[debtMethod]||'Avalanche');
   $('method-desc').textContent=desc[debtMethod];
-  $('btn-avalanche').classList.toggle('active',debtMethod==='avalanche');
-  $('btn-snowball').classList.toggle('active',debtMethod==='snowball');
-  $('chk-avalanche').style.display=debtMethod==='avalanche'?'inline':'none';
-  $('chk-snowball').style.display=debtMethod==='snowball'?'inline':'none';
+  syncMethodButtons(debtMethod);
 
   // ── CASH FLOW CALCULATION ─────────────────────
   const totalIncome   = data.income.reduce((s,i)=>s+getEffectiveIncome(i,new Date().getFullYear(),new Date().getMonth()),0);
@@ -4036,6 +4256,9 @@ function renderDebt(){
   const spendingCardPmt = getSpendingCardPayments();
   const totalDebtMins = debts.reduce((s,d)=>s+Math.max(d.scheduledAmount||0,d.amount||0),0);
   const manualExtra = 0;
+  // Plan is computed up front so Deadline Smart can show what it reserves for promo deadlines
+  const _plan = calcDebtPlan(debts,Math.max(0,(totalIncome-totalExpenses-totalBillsPmt-spendingCardPmt-totalDebtMins))+manualExtra);
+  const promoReserved = isDL ? (_plan.promoReservedM1||0) : 0;
 
   // Available = income - expenses - non-debt bills - debt minimums + manual extra
   const afterExpenses  = totalIncome - totalExpenses;
@@ -4052,6 +4275,7 @@ function renderDebt(){
     {label:'Regular Bills', value:totalBillsPmt, color:'var(--yellow)', sign:'-'},
     ...(spendingCardPmt>0?[{label:'Spending Card Payments', value:spendingCardPmt, color:'var(--yellow)', sign:'-'}]:[]),
     {label:'Debt Payments (scheduled where set)', value:totalDebtMins, color:'var(--muted)', sign:'-'},
+    ...(promoReserved>0.005?[{label:'Promo deadline payments (Deadline Smart)', value:promoReserved, color:'var(--accent2)', sign:'-'}]:[]),
   ];
   if($('cash-flow-rows')){
     $('cash-flow-rows').innerHTML=cfRows.map(r=>`
@@ -4060,8 +4284,9 @@ function renderDebt(){
         <span style="font-size:13px;font-weight:600;color:${r.color}">${r.sign === '-' ? '-' : '+'}${usd(r.value)}</span>
       </div>`).join('');
     if($('cash-available')){
-      $('cash-available').textContent=usd(availableExtra);
-      $('cash-available').style.color=availableExtra>0?'var(--green)':'var(--red)';
+      const shownExtra=Math.max(0,availableExtra-promoReserved);
+      $('cash-available').textContent=usd(shownExtra);
+      $('cash-available').style.color=shownExtra>0?'var(--green)':'var(--red)';
     }
   }
 
@@ -4075,7 +4300,7 @@ function renderDebt(){
   }
 
   const extra=availableExtra;
-  const plan=calcDebtPlan(debts,extra);
+  const plan=_plan;
   // Leftover that couldn't be applied this month because every eligible payment is already scheduled
   if(plan.carriedExtra>0.009 && $('cash-flow-rows')){
     const nm=new Date(); nm.setDate(1); nm.setMonth(nm.getMonth()+1);
@@ -4091,12 +4316,24 @@ function renderDebt(){
 
   // Summary boxes
   // Compare methods to show interest saved vs opposite method
-  const altMethod = debtMethod==='avalanche'?'snowball':'avalanche';
+  // Deadline Smart is compared with Avalanche; the other two compare with each other
+  const altMethod = isDL?'avalanche':(debtMethod==='avalanche'?'snowball':'avalanche');
   const origMethod = debtMethod;
   debtMethod = altMethod;
   const altPlan = calcDebtPlan(debts, extra);
   debtMethod = origMethod;
-  const interestSaved = Math.max(0, altPlan.totalInterestPaid - plan.totalInterestPaid);
+  const interestSaved = isDL?0:Math.max(0, altPlan.totalInterestPaid - plan.totalInterestPaid);
+  // Deadline Smart: what clearing promos on time costs, and which deadlines Avalanche would miss
+  let dlCompareHtml='';
+  if(isDL){
+    const diff=plan.totalInterestPaid-altPlan.totalInterestPaid;
+    const missSum=altPlan.promoMisses.reduce((s,m)=>s+m.remaining,0);
+    const parts=[];
+    if(altPlan.promoMisses.length) parts.push(`Avalanche would leave ${usd(missSum)} of promo balance unpaid past ${altPlan.promoMisses.length===1?'its deadline':'their deadlines'}, which can trigger deferred interest.`);
+    if(diff>0.5) parts.push(`Meeting every deadline costs ${usd(diff)} more interest than Avalanche.`);
+    else if(diff<-0.5) parts.push(`Saves ${usd(-diff)} in interest vs Avalanche.`);
+    if(parts.length) dlCompareHtml=`<div class="summary-box" style="grid-column:1/-1;background:rgba(34,197,94,.07);border-color:rgba(34,197,94,.2)"><div class="stat-label" style="color:var(--green)">vs Avalanche method</div><div style="font-size:13px;font-weight:600;color:var(--text);line-height:1.5">${parts.join(' ')}</div></div>`;
+  }
   const timeStr2 = plan.months>=600?'500+ months':(yrs>0?`${yrs}y ${mos}m`:`${mos} months`);
 
   $('debt-summary').innerHTML=`
@@ -4104,14 +4341,45 @@ function renderDebt(){
     <div class="summary-box"><div class="stat-label">Payoff Time</div><div class="stat-value" style="color:var(--accent2);font-size:18px">${timeStr2}</div></div>
     <div class="summary-box"><div class="stat-label">Total Interest</div><div class="stat-value" style="color:var(--yellow);font-size:18px">${usd(plan.totalInterestPaid)}</div></div>
     <div class="summary-box"><div class="stat-label">Monthly Pool</div><div class="stat-value" style="color:var(--green);font-size:18px">${usd(totalPool)}</div></div>
+    ${dlCompareHtml}
     ${interestSaved>0?`<div class="summary-box" style="grid-column:1/-1;background:rgba(34,197,94,.07);border-color:rgba(34,197,94,.2)"><div class="stat-label" class="txt-green">vs ${altMethod.charAt(0).toUpperCase()+altMethod.slice(1)} method</div><div style="font-size:14px;font-weight:700;color:var(--green)">Save ${usd(interestSaved)} in interest with ${debtMethod}</div></div>`:''}
     `;
 
   // Debt cards
   const rankColors=['#22c55e','#5070f0','#f59e0b','#ef4444','#06b6d4','#8b5cf6'];
-  const focusLabel=debtMethod==='avalanche'
+  const focusLabel=(debtMethod==='avalanche'||isDL)
     ? (d,idx)=>idx===0?`<span style="font-size:10px;font-weight:700;color:#22c55e;margin-left:6px">HIGHEST APR</span>`:''
     : (d,idx)=>idx===0?`<span style="font-size:10px;font-weight:700;color:#22c55e;margin-left:6px">LOWEST BALANCE</span>`:'';
+  // Deadline Smart: one card per promo deadline, listing what to pay and by when
+  const dlPromoPanel=$('debt-promo-plan');
+  if(dlPromoPanel){
+    const timed=isDL?plan.items.filter(d=>d.lineEnd):[];
+    if(!timed.length){ dlPromoPanel.innerHTML=''; dlPromoPanel.style.display='none'; }
+    else{
+      dlPromoPanel.style.display='block';
+      const rows=timed.map(d=>{
+        const first=d.sched[0];
+        const lastRow=d.sched[d.sched.length-1];
+        const miss=plan.promoMisses.find(m=>m.id===d.id);
+        const short=plan.promoShortfalls.find(m=>m.id===d.id);
+        const cutoff=_planAddDays(d.lineEnd,-7);
+        let status;
+        if(miss) status=`<span class="txt-red">Cannot be cleared before ${fmtSchedDate(d.lineEnd)} - pay it off as soon as you can</span>`;
+        else if(short) status=`<span class="txt-yellow">Not enough room for even payments - have ${usd(short.amount)} ready by ${fmtSchedDate(short.date)}</span>`;
+        else if(first.minOnly) status=`<span class="txt-yellow">Minimum only for now - final payment ${usd(lastRow.payment)} due ${fmtSchedDate(lastRow.date)}</span>`;
+        else status=`<span class="txt-green">On track - ${usd(first.payment)}/mo, done ${fmtSchedDate(lastRow.date)}</span>`;
+        return `<div style="padding:9px 0;border-bottom:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+            <div style="font-size:13px;font-weight:700">${d.name}</div>
+            <div style="font-size:13px;font-weight:700;color:var(--accent2);white-space:nowrap">${usd(d.balance)}</div>
+          </div>
+          <div class="txt-muted-xs" style="margin-top:3px">0% until ${fmtSchedDate(d.lineEnd)} &middot; last payment by ${fmtSchedDate(cutoff)}</div>
+          <div style="font-size:12px;margin-top:3px">${status}</div>
+        </div>`;
+      }).join('');
+      dlPromoPanel.innerHTML=`<div class="card" style="margin-bottom:18px"><div class="section-label txt-muted">Promo deadlines</div>${rows}</div>`;
+    }
+  }
   $('debt-list').innerHTML=plan.items.map((d,idx)=>{
     const rc=rankColors[idx%rankColors.length];
     const schedId='sched-'+d.id;
@@ -4126,7 +4394,7 @@ function renderDebt(){
     const tableRows=showRows.map(r=>`
       <tr>
         <td>${fmtSchedDate(r.date)}</td>
-        <td>${usd(r.payment)}${r.locked?'<div style="font-size:10px;color:var(--muted)">Scheduled</div>':''}</td>
+        <td>${usd(r.payment)}${r.locked?'<div style="font-size:10px;color:var(--muted)">Scheduled</div>':''}${r.forced?'<div style="font-size:10px;color:var(--yellow)">Final payment</div>':''}${r.minOnly?'<div style="font-size:10px;color:var(--muted)">Minimum only</div>':''}</td>
         <td class="txt-red">${usd(r.interest)}</td>
         <td>${usd(r.balance)}</td>
       </tr>`).join('');
@@ -4157,7 +4425,8 @@ function renderDebt(){
         <div style="flex:1;min-width:160px">
           <div style="font-size:15px;font-weight:700;margin-bottom:4px">${d.name}${focusLabel(d,idx)}</div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
-            <span class="apr-badge"${d.btype==='promo'?' style="background:rgba(34,197,94,.15);color:var(--green)"':''}>APR ${pct(d.apr)}</span>
+            <span class="apr-badge"${(d.btype==='promo'||d.lineEnd)?' style="background:rgba(34,197,94,.15);color:var(--green)"':''}>APR ${pct(d.apr)}</span>
+            ${d.lineTx?`<span class="promo-badge">&#127873; 0% until ${fmtSchedDate(d.lineEnd)} (${pct(d.afterApr||0)} after)</span>`:''}
             ${promoBadgeHtml}
             ${getPromoSortNote(d)}
             <span class="txt-muted-xs">${d.scheduledAmount&&d.scheduledAmount!==d.amount?'Scheduled: '+usd(d.scheduledAmount)+' · Min: '+usd(d.amount)+'/mo':'Min: '+usd(d.amount)+'/mo'}</span>
@@ -6893,8 +7162,8 @@ function renderDebtCountdown(){
 
   if(!payoffs.length){ wrap.innerHTML=''; return; }
 
-  const methodLabel=debtMethod==='avalanche'?'Avalanche':'Snowball';
-  const methodColor=debtMethod==='avalanche'?'var(--red)':'var(--green)';
+  const methodLabel=DEBT_METHOD_LABELS[debtMethod]||'Avalanche';
+  const methodColor=debtMethod==='avalanche'?'var(--red)':(debtMethod==='deadline'?'var(--accent2)':'var(--green)');
 
   // Show next 2 payoffs
   const nextTwo=payoffs.slice(0,2).map((p,i)=>`
