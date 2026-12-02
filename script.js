@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.5.4';
+const APP_VERSION='v2.5.8';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
@@ -29,6 +29,7 @@ let pinBuffer='';
 
 const $=id=>document.getElementById(id);
 const usd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n||0);
+const ymd=d=>{const p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;};
 const today=()=>{const d=new Date();const pad=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;};
 function escHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 const fmtDate=d=>{if(!d||d==='N/A')return'N/A';const[y,mo,dy]=d.split('-');return`${mo}-${dy}-${y}`;};
@@ -501,7 +502,7 @@ function loadData(){
           else if(b.recurring==='Bi-weekly') dd.setDate(dd.getDate()+14);
           else if(b.recurring==='Quarterly') dd.setMonth(dd.getMonth()+3);
           else if(b.recurring==='Annually')  dd.setFullYear(dd.getFullYear()+1);
-          b.dueDate=dd.toISOString().split('T')[0];
+          b.dueDate=ymd(dd);
           b.status=b.autoLog?'Scheduled':'Pending';
           b.scheduledAmount=null;
           b.scheduledAccountId=null;
@@ -590,7 +591,7 @@ function getIncomeOccurrences(income, yr, mo){
   };
 
   if(income.frequency === 'Weekly'){
-    const anchorStr = income.date || new Date().toISOString().split('T')[0];
+    const anchorStr = income.date || ymd(new Date());
     const anchor = new Date(anchorStr + 'T12:00:00');
     const lastDay = new Date(targetYr, targetMo+1, 0).getDate();
     const mStart  = new Date(targetYr, targetMo, 1, 12, 0, 0);
@@ -600,7 +601,7 @@ function getIncomeOccurrences(income, yr, mo){
     while(d < mStart) d.setDate(d.getDate() + 7);
     const dates = [];
     while(d <= mEnd){
-      const ds = d.toISOString().split('T')[0];
+      const ds = ymd(d);
       if(d >= mStart) dates.push({ date: ds, amount: resolveAmt(ds) });
       d = new Date(d);
       d.setDate(d.getDate() + 7);
@@ -614,14 +615,14 @@ function getIncomeOccurrences(income, yr, mo){
     const tempIncome = Object.assign({}, income, { lastPayDate: anchorStr });
     const paycheckDates = getPaycheckDates(tempIncome, targetYr, targetMo) || [];
     return paycheckDates.map(d => {
-      const ds = d.toISOString().split('T')[0];
+      const ds = ymd(d);
       return { date: ds, amount: resolveAmt(ds) };
     });
   }
 
   // Monthly: project to same day-of-month in target month
   if(income.frequency === 'Monthly'){
-    const rawDate = income.date || new Date().toISOString().split('T')[0];
+    const rawDate = income.date || ymd(new Date());
     const day = parseInt(rawDate.split('-')[2]) || 1;
     const daysInTarget = new Date(targetYr, targetMo+1, 0).getDate();
     const clampedDay = Math.min(day, daysInTarget);
@@ -631,7 +632,7 @@ function getIncomeOccurrences(income, yr, mo){
 
   // Yearly: only show in its anniversary month
   if(income.frequency === 'Yearly' || income.frequency === 'Annually'){
-    const rawDate = income.date || new Date().toISOString().split('T')[0];
+    const rawDate = income.date || ymd(new Date());
     const [, srcMoStr, srcDay] = rawDate.split('-');
     const srcMo = parseInt(srcMoStr) - 1;
     if(srcMo !== targetMo) return [];
@@ -642,7 +643,7 @@ function getIncomeOccurrences(income, yr, mo){
   }
 
   // One-time: only show in its exact month
-  const rawDate = income.date || new Date().toISOString().split('T')[0];
+  const rawDate = income.date || ymd(new Date());
   const targetKey = targetYr+'-'+String(targetMo+1).padStart(2,'0');
   if(rawDate.slice(0,7) !== targetKey) return [];
   return [{ date: rawDate, amount: base }];
@@ -827,11 +828,11 @@ function obImportBackup(){ importData(true); }
 function loadDemoData(skipConfirm){
   const _run=()=>{
     const now=new Date();
-  const dt=days=>{ const d=new Date(now); d.setDate(d.getDate()+days); return d.toISOString().split('T')[0]; };
+  const dt=days=>{ const d=new Date(now); d.setDate(d.getDate()+days); return ymd(d); };
   const ago=days=>dt(-days);
   const thisMonth=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
-  const monthAgo=(m,day)=>{ const d=new Date(now); d.setMonth(d.getMonth()-m); d.setDate(day); return d.toISOString().split('T')[0]; };
-  const nextMonth=(m,day)=>{ const d=new Date(now); d.setMonth(d.getMonth()+m); d.setDate(day); return d.toISOString().split('T')[0]; };
+  const monthAgo=(m,day)=>{ const d=new Date(now); d.setMonth(d.getMonth()-m); d.setDate(day); return ymd(d); };
+  const nextMonth=(m,day)=>{ const d=new Date(now); d.setMonth(d.getMonth()+m); d.setDate(day); return ymd(d); };
 
   data={
     // ── INCOME ─────────────────────────────────────────────────
@@ -940,7 +941,7 @@ function loadDemoData(skipConfirm){
       // Promo purchase
       {id:5080, description:'iPhone 15 Pro',     amount:999,  type:'Purchase',     date:monthAgo(1,5), cardId:3005, accountId:0,  category:'Electronics',   methodLabel:'Chase Sapphire',
         promoType:'installment', promoMonths:24, promoApr:0,
-        promoEnd:(()=>{const d=new Date();d.setMonth(d.getMonth()+23);return d.toISOString().split('T')[0];})(),
+        promoEnd:(()=>{const d=new Date();d.setMonth(d.getMonth()+23);return ymd(d);})(),
         monthlyRequired:41.63},
     ],
 
@@ -948,10 +949,10 @@ function loadDemoData(skipConfirm){
     assets:[
       {id:6001, name:'Fidelity 401k',      category:'invest',   value:31000, notes:'Employer matched 6%', purchaseDate:null, originalValue:0,      depreciationRate:0,  linkedBillId:0},
       {id:6002, name:'Honda Civic 2021',   category:'vehicle',  value:18000, notes:'KBB estimate',
-       purchaseDate:(()=>{const d=new Date();d.setFullYear(d.getFullYear()-3);return d.toISOString().split('T')[0];})(),
+       purchaseDate:(()=>{const d=new Date();d.setFullYear(d.getFullYear()-3);return ymd(d);})(),
        originalValue:26000, depreciationRate:15, linkedBillId:0},
       {id:6003, name:'Jersey City Condo',  category:'property', value:320000, notes:'Zillow estimate',
-       purchaseDate:(()=>{const d=new Date();d.setFullYear(d.getFullYear()-4);return d.toISOString().split('T')[0];})(),
+       purchaseDate:(()=>{const d=new Date();d.setFullYear(d.getFullYear()-4);return ymd(d);})(),
        originalValue:275000, depreciationRate:0, linkedBillId:3006},
       {id:6004, name:'Robinhood Portfolio',category:'invest',   value:5200,  notes:'Index funds', purchaseDate:null, originalValue:0, depreciationRate:0, linkedBillId:0},
     ],
@@ -1107,85 +1108,303 @@ function deleteAccountFromModal(){
   deleteItem('accounts',id);
 }
 
-// ── ACCOUNT TRANSFER ─────────────────────────────
+// ── ACCOUNT / CARD TRANSFER ─────────────────────────────
+// One modal handles three kinds of transfer, detected from what is picked:
+//   account → account : plain money move
+//   card → card       : balance transfer (destination card gets a tracked promo, optional fee)
+//   card → account    : cash draw / deposit straight to an account (the card gets the promo)
+// Card transfers are stored as ONE 'Transfer' transaction that carries the promo
+// (cardId = the card that takes on the debt) so the Debt Planner tracks it like any promo purchase.
+
+function _trOptions(){
+  const accs=data.accounts||[];
+  const cards=data.bills.filter(b=>b.btype==='creditcard');
+  return '<option value="">-- Select --</option>'
+    +(accs.length?'<optgroup label="Accounts">'+accs.map(a=>`<option value="acc-${a.id}">${acTypeIcon[a.type]||'🏦'} ${a.name} (${usd(a.balance)})</option>`).join('')+'</optgroup>':'')
+    +(cards.length?'<optgroup label="Credit cards">'+cards.map(c=>`<option value="card-${c.id}">💳 ${c.name} (Owed: ${usd(c.balance)})</option>`).join('')+'</optgroup>':'');
+}
+function _trParse(v){
+  if(!v) return null;
+  const i=v.indexOf('-');
+  const kind=v.slice(0,i), id=parseInt(v.slice(i+1));
+  return (kind==='acc'||kind==='card')&&id?{kind,id}:null;
+}
+function _trKind(){
+  const f=_trParse($('tr-from').value), t=_trParse($('tr-to').value);
+  if(!f||!t) return {kind:'none'};
+  if(f.kind==='acc'&&t.kind==='acc') return {kind:f.id===t.id?'invalid':'account',f,t,msg:'From and To must be different.'};
+  if(f.kind==='card'&&t.kind==='card') return {kind:f.id===t.id?'invalid':'balance',f,t,msg:'From and To must be different cards.'};
+  if(f.kind==='card'&&t.kind==='acc') return {kind:'draw',f,t};
+  return {kind:'invalid',f,t,msg:'To pay a credit card, use Record Payment on the Debt tab.'};
+}
+function _trAddMonths(dateStr,n){
+  const d=new Date(dateStr+'T12:00:00'); d.setMonth(d.getMonth()+n);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function _trFee(amt){
+  const type=$('tr-fee-type').value, val=parseFloat($('tr-fee').value)||0;
+  const fee=type==='percent'?amt*(val/100):(type==='fixed'?val:0);
+  return {type,val,fee:parseFloat(fee.toFixed(2))};
+}
+
 function openTransferModal(){
   const accs=data.accounts||[];
-  if(accs.length<2){showToast('Add at least 2 accounts to transfer between them.','error');return;}
-  const opts=accs.map(a=>`<option value="${a.id}">${acTypeIcon[a.type]||'🏦'} ${a.name} (${usd(a.balance)})</option>`).join('');
-  $('tr-from').innerHTML='<option value="">-- Select account --</option>'+opts;
-  $('tr-to').innerHTML='<option value="">-- Select account --</option>'+opts;
+  const cards=data.bills.filter(b=>b.btype==='creditcard');
+  if(accs.length+cards.length<2){showToast('Add at least 2 accounts (or an account and a credit card) to transfer between them.','error');return;}
+  const opts=_trOptions();
+  $('tr-from').innerHTML=opts;
+  $('tr-to').innerHTML=opts;
   const defId=getDefaultAccountId();
-  if(defId) $('tr-from').value=defId;
+  if(defId) $('tr-from').value='acc-'+defId;
   $('tr-amount').value='';$('tr-date').value=today();$('tr-note').value='';
+  $('tr-fee-type').value='percent';$('tr-fee').value='';$('tr-months').value='12';$('tr-rapr').value='';
+  $('modal-transfer').dataset.rprCard='';
   $('tr-overdraft-warn').style.display='none';
   delete $('modal-transfer').dataset.editId;
+  onTransferChange();
   $('modal-transfer').classList.add('open');
   setTimeout(()=>$('tr-amount').focus(),260);
 }
 
+// Refreshes everything that depends on the From/To/amount/fee fields
+function onTransferChange(){
+  const k=_trKind();
+  const note=$('tr-kind-note'), fields=$('tr-card-fields'), btn=$('tr-save-btn');
+  const isCard=(k.kind==='balance'||k.kind==='draw');
+  fields.style.display=isCard?'block':'none';
+  let msg='',err=false;
+  if(k.kind==='invalid'){ msg=k.msg; err=true; }
+  else if(k.kind==='balance') msg='Balance transfer: moves debt between cards. The destination card gets a tracked 0% promo for this amount.';
+  else if(k.kind==='draw') msg='Cash draw: the card pays out to your account and tracks the amount (plus any fee) as a 0% promo.';
+  note.style.display=msg?'block':'none';
+  note.textContent=msg;
+  note.style.cssText=msg?(err?'display:block;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);color:var(--red);':'display:block;background:rgba(80,112,240,.08);border:1px solid rgba(80,112,240,.2);color:var(--accent2);')+'border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:10px;line-height:1.5':'display:none';
+  if(btn) btn.textContent=isCard?(k.kind==='balance'?'Save Balance Transfer':'Save Cash Draw'):'Save Transfer';
+  if(isCard){
+    const promoCardId=k.kind==='balance'?k.t.id:k.f.id;
+    const card=data.bills.find(b=>b.id===promoCardId);
+    // Prefill the card's regular APR once per promo card (don't overwrite what the user typed)
+    if(card&&$('modal-transfer').dataset.rprCard!==String(promoCardId)){
+      $('modal-transfer').dataset.rprCard=String(promoCardId);
+      $('tr-rapr').value=card.regularApr||card.apr||'';
+    }
+    $('tr-fee-label').textContent=$('tr-fee-type').value==='fixed'?'Fee ($)':'Fee (%)';
+    $('tr-fee').style.display=$('tr-fee-type').value==='none'?'none':'block';
+    const amt=parseFloat($('tr-amount').value)||0;
+    const months=parseInt($('tr-months').value)||0;
+    const fee=_trFee(amt).fee;
+    const sum=$('tr-summary');
+    if(card&&amt&&months){
+      const end=_trAddMonths($('tr-date').value||today(),months);
+      sum.style.display='block';
+      sum.innerHTML=`${card.name} will owe <strong>${usd(amt+fee)}</strong>${fee?' (incl. '+usd(fee)+' fee)':''} at 0% until ${fmtDate(end)}.<br>About <strong>${usd((amt+fee)/months)}/mo</strong> clears it before the promo ends.`;
+    } else sum.style.display='none';
+  }
+  checkTransferOverdraft();
+}
+
 function checkTransferOverdraft(){
-  const fromId=parseInt($('tr-from').value);
+  const f=_trParse($('tr-from').value);
   const amt=parseFloat($('tr-amount').value)||0;
   const warn=$('tr-overdraft-warn');
-  if(!fromId||!amt){warn.style.display='none';return;}
-  const acc=(data.accounts||[]).find(a=>a.id===fromId);
-  if(acc&&amt>acc.balance){
-    warn.style.display='block';
-    warn.textContent='Warning: this transfer of '+usd(amt)+' would overdraw '+acc.name+' by '+usd(amt-acc.balance)+'.';
-  } else {warn.style.display='none';}
+  if(!f||!amt){warn.style.display='none';return;}
+  if(f.kind==='acc'){
+    const acc=(data.accounts||[]).find(a=>a.id===f.id);
+    if(acc&&amt>acc.balance){
+      warn.style.display='block';
+      warn.textContent='Warning: this transfer of '+usd(amt)+' would overdraw '+acc.name+' by '+usd(amt-acc.balance)+'.';
+      return;
+    }
+  } else if(_trKind().kind==='balance'){
+    const card=data.bills.find(b=>b.id===f.id);
+    if(card&&amt>card.balance+0.005){
+      warn.style.display='block';
+      warn.textContent='Warning: '+card.name+' only owes '+usd(card.balance)+', so '+usd(amt)+' is more than can be transferred.';
+      return;
+    }
+  }
+  warn.style.display='none';
+}
+
+// Applies the balance effects of a card transfer. Used when saving and when an undo restores one.
+function _xferApply(tx){
+  const amt=tx.xferAmount, fee=tx.xferFee||0;
+  // The transfer must not count itself as promo while balances are normalised
+  const idx=data.transactions.indexOf(tx);
+  if(idx>=0) data.transactions.splice(idx,1);
+  if(tx.fromCardId){
+    const src=data.bills.find(b=>b.id===tx.fromCardId);
+    if(src){
+      migrateRevolvingBalance(src);
+      if(!tx.xferAlloc){
+        // The regular (interest-bearing) balance goes first, then promos soonest-ending first
+        const rev=parseFloat(Math.min(src.revolvingBalance||0,amt).toFixed(2));
+        let rest=parseFloat((amt-rev).toFixed(2));
+        const promos=[];
+        data.transactions
+          .filter(p=>p.cardId===src.id&&p.promoType&&p.promoEnd&&p.amount>0)
+          .map(p=>({p,remaining:Math.max(0,p.amount-data.transactions.filter(q=>q.promoRef===p.id).reduce((s,q)=>s+q.amount,0))}))
+          .filter(x=>x.remaining>0.01)
+          .sort((a,b)=>a.p.promoEnd<b.p.promoEnd?-1:(a.p.promoEnd>b.p.promoEnd?1:0))
+          .forEach(x=>{
+            if(rest<=0.005) return;
+            const a=parseFloat(Math.min(rest,x.remaining).toFixed(2));
+            promos.push({promoId:x.p.id,amount:a,desc:x.p.description});
+            rest=parseFloat((rest-a).toFixed(2));
+          });
+        tx.xferAlloc={revolving:rev,promos};
+      }
+      src.balance=parseFloat(Math.max(0,(src.balance||0)-amt).toFixed(2));
+      src.revolvingBalance=parseFloat(Math.max(0,(src.revolvingBalance||0)-tx.xferAlloc.revolving).toFixed(2));
+      tx.xferAlloc.promos.forEach(pp=>data.transactions.push({
+        id:Date.now()+Math.random(),description:src.name+' - promo: '+pp.desc,amount:pp.amount,
+        type:'Debt Payment',date:tx.date,accountId:0,methodLabel:'',promoRef:pp.promoId,xferRef:tx.id
+      }));
+      if(src.balance<=0.01) src.status='Paid';
+    }
+  }
+  if(tx.toAccountId) adjustAccountBalance(tx.toAccountId,amt);
+  const card=data.bills.find(b=>b.id===tx.cardId);
+  if(card){
+    migrateRevolvingBalance(card);
+    card.balance=parseFloat(((card.balance||0)+amt+fee).toFixed(2));
+    if(card.status==='Paid') card.status='Pending';
+    if(card.btype==='creditcard'&&card.dueDate&&daysUntil(card.dueDate)<0){
+      card.dueDate=advanceDueDate(card.dueDate,'Monthly');
+      card.recurring='Monthly';
+      if(card.status==='Overdue') card.status='Pending';
+    }
+  }
+  if(idx>=0) data.transactions.splice(idx,0,tx);
+}
+// Undoes _xferApply (used by edit and delete)
+function _xferReverse(tx){
+  const amt=tx.xferAmount, fee=tx.xferFee||0;
+  const card=data.bills.find(b=>b.id===tx.cardId);
+  if(card) card.balance=parseFloat(Math.max(0,(card.balance||0)-amt-fee).toFixed(2));
+  if(tx.toAccountId) adjustAccountBalance(tx.toAccountId,-amt);
+  if(tx.fromCardId){
+    const src=data.bills.find(b=>b.id===tx.fromCardId);
+    if(src){
+      src.balance=parseFloat(((src.balance||0)+amt).toFixed(2));
+      src.revolvingBalance=parseFloat(((src.revolvingBalance||0)+((tx.xferAlloc&&tx.xferAlloc.revolving)||0)).toFixed(2));
+      if(src.balance>0.01&&src.status==='Paid') src.status='Pending';
+    }
+  }
+  data.transactions=data.transactions.filter(x=>x.xferRef!==tx.id);
+  data._pendingTransfers=(data._pendingTransfers||[]).filter(p=>p.txId!==tx.id);
 }
 
 function saveTransfer(){
-  const fromId=parseInt($('tr-from').value);
-  const toId=parseInt($('tr-to').value);
+  const k=_trKind();
   const amt=parseFloat($('tr-amount').value)||0;
   const dt=$('tr-date').value||today();
   const note=$('tr-note').value.trim();
-  if(!fromId||!toId||!amt){showToast('Please fill in all required fields.','error');return;}
-  if(fromId===toId){showToast('From and To accounts must be different.','error');return;}
-  const fromAcc=(data.accounts||[]).find(a=>a.id===fromId);
-  const toAcc=(data.accounts||[]).find(a=>a.id===toId);
-  if(!fromAcc||!toAcc)return;
-
-  // Edit mode — reverse the original transfer first
-  const editId=$('modal-transfer').dataset.editId;
-  if(editId){
-    const orig=data.transactions.find(tx=>tx.id===parseInt(editId));
-    if(orig){
+  if(k.kind==='none'||!amt){showToast('Please fill in all required fields.','error');return;}
+  if(k.kind==='invalid'){showToast(k.msg,'error');return;}
+  const editId=parseInt($('modal-transfer').dataset.editId)||0;
+  const orig=editId?data.transactions.find(tx=>tx.id===editId):null;
+  // Undo the transfer being edited (account or card kind) right before the new one is applied
+  const undoOrig=()=>{
+    if(!orig) return;
+    if(orig.xferKind) _xferReverse(orig);
+    else {
       const origFrom=(data.accounts||[]).find(a=>a.id===orig.accountId);
       const origTo=(data.accounts||[]).find(a=>a.id===orig.toAccountId);
       if(origFrom) origFrom.balance=parseFloat((origFrom.balance+orig.amount).toFixed(2));
       if(origTo)   origTo.balance=parseFloat((origTo.balance-orig.amount).toFixed(2));
-      data.transactions=data.transactions.filter(tx=>tx.id!==parseInt(editId));
     }
-    delete $('modal-transfer').dataset.editId;
+    data.transactions=data.transactions.filter(tx=>tx.id!==editId);
+  };
+
+  // ── Account → account ──
+  if(k.kind==='account'){
+    const fromAcc=(data.accounts||[]).find(a=>a.id===k.f.id);
+    const toAcc=(data.accounts||[]).find(a=>a.id===k.t.id);
+    if(!fromAcc||!toAcc)return;
+    const _doTransfer=()=>{
+      undoOrig();
+      fromAcc.balance=parseFloat((fromAcc.balance-amt).toFixed(2));
+      toAcc.balance=parseFloat((toAcc.balance+amt).toFixed(2));
+      data.transactions.push({
+        id:Date.now(),
+        description:'Transfer → '+toAcc.name,
+        amount:amt,
+        type:'Transfer',
+        date:dt,
+        accountId:k.f.id,
+        toAccountId:k.t.id,
+        methodLabel:fromAcc.name,
+        note
+      });
+      delete $('modal-transfer').dataset.editId;
+      closeModal('transfer');saveData();renderSections('networth','txns');
+      showToast(editId?'Transfer updated!':'Transfer saved!');
+    };
+    if(amt>fromAcc.balance){
+      showConfirm({
+        icon:'⚠️', title:'Overdraft warning',
+        msg:'This transfer of '+usd(amt)+' would overdraw '+fromAcc.name+' by '+usd(amt-fromAcc.balance)+'. Continue anyway?',
+        okLabel:'Continue', okStyle:'background:var(--yellow);color:#000',
+        onOk:_doTransfer
+      });
+    } else { _doTransfer(); }
+    return;
   }
 
-  const _doTransfer=()=>{
-    fromAcc.balance=parseFloat((fromAcc.balance-amt).toFixed(2));
-    toAcc.balance=parseFloat((toAcc.balance+amt).toFixed(2));
-    data.transactions.push({
-      id:Date.now(),
-      description:'Transfer → '+toAcc.name,
-      amount:amt,
-      type:'Transfer',
-      date:dt,
-      accountId:fromId,
-      toAccountId:toId,
-      methodLabel:fromAcc.name,
-      note
-    });
-    closeModal('transfer');saveData();renderSections('networth','txns');
-    showToast(editId?'Transfer updated!':'Transfer saved!');
+  // ── Balance transfer (card → card) or cash draw (card → account) ──
+  const months=parseInt($('tr-months').value)||0;
+  if(months<1){showToast('Enter the number of promo months','error');return;}
+  const fee=_trFee(amt);
+  const isBalance=(k.kind==='balance');
+  const promoCardId=isBalance?k.t.id:k.f.id;
+  const promoCard=data.bills.find(b=>b.id===promoCardId);
+  if(!promoCard){showToast('Card not found','error');return;}
+  let srcCard=null, toAcc=null;
+  if(isBalance){
+    srcCard=data.bills.find(b=>b.id===k.f.id);
+    if(!srcCard){showToast('Source card not found','error');return;}
+    // A transfer being edited gives its own amount back to the source first
+    const back=(orig&&orig.xferKind==='balance'&&orig.fromCardId===srcCard.id)?orig.xferAmount:0;
+    if(amt>(srcCard.balance||0)+back+0.005){showToast(srcCard.name+' only owes '+usd((srcCard.balance||0)+back),'error');return;}
+  } else {
+    toAcc=(data.accounts||[]).find(a=>a.id===k.t.id);
+    if(!toAcc){showToast('Account not found','error');return;}
+  }
+  const id=editId||Date.now();
+  const tx={
+    id,
+    description:isBalance?'Balance transfer from '+srcCard.name:'Cash draw to '+toAcc.name,
+    amount:parseFloat((amt+fee.fee).toFixed(2)),   // what the promo card owes for this transfer
+    type:'Transfer',date:dt,
+    accountId:0,toAccountId:isBalance?0:toAcc.id,
+    fromCardId:isBalance?srcCard.id:0,
+    cardId:promoCardId,
+    methodLabel:isBalance?srcCard.name:promoCard.name,
+    note,
+    xferKind:k.kind,xferAmount:amt,xferFee:fee.fee,xferFeeType:fee.type,xferFeeVal:fee.val,
+    promoType:'installment',promoMonths:months,promoApr:0,
+    promoEnd:_trAddMonths(dt,months),
+    monthlyRequired:parseFloat(((amt+fee.fee)/months).toFixed(2))
   };
-  if(amt>fromAcc.balance){
-    showConfirm({
-      icon:'⚠️', title:'Overdraft warning',
-      msg:'This transfer of '+usd(amt)+' would overdraw '+fromAcc.name+' by '+usd(amt-fromAcc.balance)+'. Continue anyway?',
-      okLabel:'Continue', okStyle:'background:var(--yellow);color:#000',
-      onOk:_doTransfer
+  undoOrig();
+  const rapr=parseFloat($('tr-rapr').value);
+  if(rapr>=0&&rapr!==promoCard.apr&&!(promoCard.promoEndDate&&promoCard.regularApr!=null)){
+    promoCard.apr=rapr;   // the card's own APR once the promo ends
+  }
+  _xferApply(tx);
+  data.transactions.push(tx);
+  if(isBalance){
+    // Transfers take a few days - keep the reminder the old balance-transfer flow had
+    data._pendingTransfers=data._pendingTransfers||[];
+    data._pendingTransfers.push({
+      date:today(),destName:promoCard.name,amount:amt,fee:fee.fee,txId:id,
+      completionDate:(()=>{const d=new Date();d.setDate(d.getDate()+5);return ymd(d);})()
     });
-  } else { _doTransfer(); }
+  }
+  delete $('modal-transfer').dataset.editId;
+  closeModal('transfer');saveData();renderSections('networth','txns','bills','debt','alerts');
+  showToast(editId?'Transfer updated!':(isBalance?'Balance transfer saved - '+usd(amt)+' moved to '+promoCard.name:'Cash draw saved - '+usd(amt)+' deposited to '+toAcc.name));
 }
 
 // ── NEW PURCHASE ──────────────────────────────────
@@ -1296,7 +1515,7 @@ function confirmPurchase(){
       promoType:_promoType,
       promoMonths:months,
       promoApr:_promoType==='deferred'?apr:0,
-      promoEnd:endDate.toISOString().split('T')[0],
+      promoEnd:ymd(endDate),
       monthlyRequired:parseFloat((amt/months).toFixed(2))
     };
   } else {
@@ -1846,14 +2065,6 @@ function show(sec,btn){
   if(sec==='insights') sec='cashflow';
   syncAccountChipsForSection(sec);
 
-  // Collapse simulator when leaving debt section
-  if(sec!=='debt'){
-    const inputs=$('promo-sim-inputs'); if(inputs) inputs.style.display='none';
-    const actions=$('promo-sim-actions'); if(actions) actions.style.display='none';
-    const res=$('promo-result'); if(res) res.innerHTML='';
-    document.querySelectorAll('.promo-tab').forEach(b=>b.classList.remove('active'));
-    promoScenario='promo';
-  }
   document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('active'));
   // Determine swipe direction for animation
@@ -2121,18 +2332,34 @@ function openEditTxn(id){
 function openEditTransfer(id){
   const t=data.transactions.find(x=>x.id===id);if(!t)return;
   const accs=data.accounts||[];
-  if(accs.length<2){showToast('Need at least 2 accounts to edit a transfer.','error');return;}
-  const opts=accs.map(a=>`<option value="${a.id}">${acTypeIcon[a.type]||'🏦'} ${a.name} (${usd(a.balance)})</option>`).join('');
-  $('tr-from').innerHTML='<option value="">-- Select account --</option>'+opts;
-  $('tr-to').innerHTML='<option value="">-- Select account --</option>'+opts;
-  $('tr-from').value=t.accountId||'';
-  $('tr-to').value=t.toAccountId||'';
-  $('tr-amount').value=t.amount;
+  const cards=data.bills.filter(b=>b.btype==='creditcard');
+  if(accs.length+cards.length<2){showToast('Need at least 2 accounts or cards to edit a transfer.','error');return;}
+  const opts=_trOptions();
+  $('tr-from').innerHTML=opts;
+  $('tr-to').innerHTML=opts;
+  $('tr-fee-type').value='percent';$('tr-fee').value='';$('tr-months').value='12';$('tr-rapr').value='';
+  $('modal-transfer').dataset.rprCard='';
+  if(t.xferKind){
+    $('tr-from').value=t.xferKind==='balance'?'card-'+t.fromCardId:'card-'+t.cardId;
+    $('tr-to').value=t.xferKind==='balance'?'card-'+t.cardId:'acc-'+t.toAccountId;
+    $('tr-amount').value=t.xferAmount;
+    $('tr-fee-type').value=t.xferFeeType||'none';
+    $('tr-fee').value=t.xferFeeVal||'';
+    $('tr-months').value=t.promoMonths||12;
+    const pc=data.bills.find(b=>b.id===t.cardId);
+    $('tr-rapr').value=pc?(pc.regularApr||pc.apr||''):'';
+    $('modal-transfer').dataset.rprCard=String(t.cardId);
+  } else {
+    $('tr-from').value='acc-'+(t.accountId||'');
+    $('tr-to').value='acc-'+(t.toAccountId||'');
+    $('tr-amount').value=t.amount;
+  }
   $('tr-date').value=t.date||today();
   $('tr-note').value=t.note||'';
   $('tr-overdraft-warn').style.display='none';
   // Store original tx id so saveTransfer knows it's an edit
   $('modal-transfer').dataset.editId=id;
+  onTransferChange();
   $('modal-transfer').classList.add('open');
   setTimeout(()=>$('tr-amount').focus(),260);
 }
@@ -2629,7 +2856,7 @@ function saveCard(){
   const name=$('c-name').value.trim(),last4=$('c-last4').value.trim(),days=parseInt($('c-days').value),notes=$('c-notes').value.trim();
   if(!name)return;
   const next=new Date();next.setDate(next.getDate()+days);
-  data.cards.push({id:Date.now(),name,last4,reminderDays:days,nextReminder:next.toISOString().split('T')[0],notes});
+  data.cards.push({id:Date.now(),name,last4,reminderDays:days,nextReminder:ymd(next),notes});
   $('c-name').value='';$('c-last4').value='';$('c-notes').value='';
   closeModal('card');saveData();renderSections('cards');
 }
@@ -3716,7 +3943,7 @@ function resetInactiveCardForPurchase(cardId){
   );
   if(match){
     const next=new Date();next.setDate(next.getDate()+90);
-    match.nextReminder=next.toISOString().split('T')[0];
+    match.nextReminder=ymd(next);
     match.reminderDays=90;
   }
 }
@@ -3826,7 +4053,7 @@ function advanceDueDate(dueDate, recurring){
     else return dueDate; // "No"/One-time or unrecognized: leave as-is
     steps++;
   } while(d.getTime() < Date.now() && steps < 60);
-  return d.toISOString().split('T')[0];
+  return ymd(d);
 }
 function recurBadge(freq){
   if(!freq||freq==='One-time')return'';
@@ -3849,7 +4076,7 @@ function scheduleDateFor(baseDueDate, recurring, monthIndex){
   else if(recurring==='Quarterly')  d.setMonth(d.getMonth()+steps*3);
   else if(recurring==='Yearly'||recurring==='Annually') d.setFullYear(d.getFullYear()+steps);
   else                               d.setMonth(d.getMonth()+steps); // Monthly or fallback
-  return d.toISOString().split('T')[0];
+  return ymd(d);
 }
 // Compact display format for a schedule row's due date, e.g. "Oct 4, 26".
 function fmtSchedDate(dateStr){
@@ -3931,7 +4158,7 @@ function partAprFor(d, part, dateStr){
 function _planAddDays(dateStr,n){
   const d=new Date(dateStr+'T12:00:00');
   d.setDate(d.getDate()+n);
-  return d.toISOString().split('T')[0];
+  return ymd(d);
 }
 function _planBillId(d){ return d.billId!=null?d.billId:d.id; }
 
@@ -4075,7 +4302,7 @@ function calcDebtPlan(debts, extra, opts){
         // A promo still unpaid on its end date has been missed
         if(p.kind==='promo'&&p.end&&d._date&&d._date>p.end&&p.bal>0.01&&!p._miss){
           p._miss=true;
-          promoMisses.push({id:d.id,billId:_planBillId(d),name:d.name,end:p.end,remaining:p.bal,month:months});
+          promoMisses.push({id:d.id,billId:_planBillId(d),name:d.name,desc:p.tx&&p.tx.description?p.tx.description:'',end:p.end,remaining:p.bal,month:months});
         }
         if(d.skipInterest) return;
         const i=parseFloat((p.bal*partAprFor(d,p,d._date)/100/12).toFixed(2));
@@ -4233,11 +4460,6 @@ function renderDebt(){
   $('debt-no-data').style.display='none';
   $('debt-planner-content').style.display='block';
   renderDebtCountdown();
-  // Reset simulator to unselected state if inputs hidden
-  const simInputs=$('promo-sim-inputs');
-  if(simInputs&&simInputs.style.display==='none'){
-    document.querySelectorAll('.promo-tab').forEach(b=>b.classList.remove('active'));
-  }
 
   const desc={
     avalanche:'Sorted by highest APR first - focus payments on most expensive debt to minimize total interest paid.',
@@ -4354,7 +4576,21 @@ function renderDebt(){
   const dlPromoPanel=$('debt-promo-plan');
   if(dlPromoPanel){
     const timed=isDL?plan.items.filter(d=>d.lineEnd):[];
-    if(!timed.length){ dlPromoPanel.innerHTML=''; dlPromoPanel.style.display='none'; }
+    if(!isDL&&plan.promoMisses.length){
+      // Avalanche / Snowball don't plan around promo deadlines - just warn when one would be missed
+      dlPromoPanel.style.display='block';
+      const missRows=plan.promoMisses.map(m=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:13px">
+          <div>${m.name}${m.desc?' \u2014 '+m.desc:''}<div class="txt-muted-xs">Promo ends ${fmtSchedDate(m.end)}</div></div>
+          <div style="font-weight:700;white-space:nowrap;color:var(--yellow)">${usd(m.remaining)} still owed</div>
+        </div>`).join('');
+      dlPromoPanel.innerHTML=`<div class="card" style="margin-bottom:18px;border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.06)">
+        <div class="section-label txt-yellow" style="margin-bottom:8px">&#9888; Promo deadline at risk</div>
+        <div class="txt-muted-xs" style="margin-bottom:6px;line-height:1.5">With this plan, ${plan.promoMisses.length===1?'a promo purchase would':'these promo purchases would'} still have a balance when ${plan.promoMisses.length===1?'its':'their'} 0% period ends, which can trigger interest.</div>
+        ${missRows}
+        <button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="setMethod('deadline')">Switch to Deadline Smart</button>
+      </div>`;
+    }
+    else if(!timed.length){ dlPromoPanel.innerHTML=''; dlPromoPanel.style.display='none'; }
     else{
       dlPromoPanel.style.display='block';
       const rows=timed.map(d=>{
@@ -4556,7 +4792,7 @@ function buildAlerts(){
       const card=data.bills.find(b=>b.id===tg.cardId);
       label=card?card.name:'Card';
       spent=data.transactions.filter(tr=>{
-        if(tr.cardId!==tg.cardId||!tr.date)return false;
+        if(tr.cardId!==tg.cardId||!tr.date||tr.type==='Transfer')return false;
         const d=new Date(tr.date);
         return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth();
       }).reduce((s,tr)=>s+tr.amount,0);
@@ -4931,7 +5167,7 @@ function renderMoneySummaryCards(){
     return b.dueDate<todayStr;
   });
   const in7=new Date(now); in7.setDate(in7.getDate()+7);
-  const in7Str=in7.toISOString().slice(0,10);
+  const in7Str=ymd(in7);
   const dueSoon=data.bills.filter(b=>{
     if(b.status==='Paid'||b.status==='Scheduled') return false;
     if(!b.dueDate) return false;
@@ -4946,7 +5182,7 @@ function renderMoneySummaryCards(){
     return s+occs.filter(o=>getIncomeOccurrenceStatus(i,o.date)==='Received').reduce((a,o)=>a+o.amount,0);
   },0);
   const pendingIncome=parseFloat((expectedIncome-receivedIncome).toFixed(2));
-  const totalBillsOut=data.bills.filter(b=>b.amount>0&&!(isZeroBalanceDebt(b))).reduce((s,b)=>s+(b.scheduledAmount||b.amount),0);
+  const totalBillsOut=data.bills.filter(b=>b.amount>0&&!(isZeroBalanceDebt(b))&&!isNothingDueNow(b)).reduce((s,b)=>s+(b.scheduledAmount||b.amount),0);
   const netMonth=expectedIncome-totalBillsOut-data.expenses.reduce((s,e)=>s+e.amount,0);
   const overdueAmt=overdue.reduce((s,b)=>s+effBillAmt(b),0);
   let healthStatus,healthColor,healthIcon,healthMsg;
@@ -5120,7 +5356,7 @@ function renderBills(){
     else if(recurring==='Quarterly')  d.setMonth(d.getMonth()+(3*dir));
     else if(recurring==='Annually')   d.setFullYear(d.getFullYear()+dir);
     else return null; // unknown recurrence
-    return d.toISOString().split('T')[0];
+    return ymd(d);
   }
 
   // Helper: given a bill's stored dueDate and recurrence, find its due date in showKey.
@@ -5714,7 +5950,7 @@ function renderCards(){
       const cardTxns=data.transactions.filter(tr=>{
         if(!tr.date)return false;
         const d=new Date(tr.date);
-        return tr.cardId===c.id&&d.getFullYear()===now2.getFullYear()&&d.getMonth()===now2.getMonth();
+        return tr.cardId===c.id&&tr.type!=='Transfer'&&d.getFullYear()===now2.getFullYear()&&d.getMonth()===now2.getMonth();
       }).sort((a,b)=>b.date.localeCompare(a.date));
       const cardDrillId='drill-card-'+c.id;
       const cardDrillHtml=cardTxns.length
@@ -5866,7 +6102,7 @@ function renderLoans(){
     const loanTxns = data.transactions.filter(tr => {
       if(!tr.date) return false;
       const d = new Date(tr.date);
-      return (tr.cardId === l.id || tr.autoLogRef === l.id) &&
+      return (tr.cardId === l.id || tr.autoLogRef === l.id) && tr.type !== 'Transfer' &&
              d.getFullYear() === now2.getFullYear() &&
              d.getMonth()    === now2.getMonth();
     }).sort((a,b) => b.date.localeCompare(a.date));
@@ -6045,7 +6281,8 @@ function renderTxns(){
     const icon=typeIcon[tx.type]||'📝';
     const method=tx.methodLabel||(tx.accountId?(data.accounts||[]).find(a=>a.id===tx.accountId)?.name:'');
     const catLabel=tx.category?catIcon(tx.category)+tx.category:'';
-    const sub=[fmtDate(tx.date),tx.type,method,catLabel].filter(Boolean).join(' - ');
+    const xferInfo=tx.xferKind?(tx.xferFee>0?'incl. '+usd(tx.xferFee)+' fee':'')+(tx.promoMonths?((tx.xferFee>0?' · ':'')+'0% for '+tx.promoMonths+' mo'):''):'';
+    const sub=[fmtDate(tx.date),tx.type,method,catLabel,xferInfo].filter(Boolean).join(' - ');
     const rowHtml=`<div class="row" style="margin-bottom:0;border-radius:12px${(tx.type==='Transfer'||tx.type==='Deposit')?';background:rgba(34,197,94,.05);border:1px solid rgba(34,197,94,.12)':''}">
       <div>
         <div class="row-label">${tx.description}</div>
@@ -6058,7 +6295,7 @@ function renderTxns(){
         ${tx.tags&&tx.tags.length?`<div class="txn-tags">${tx.tags.map(g=>`<span class="txn-tag${_activeTxnTagFilter===g?' active-filter':''}" onclick="setTagFilter(_activeTxnTagFilter==='${g}'?null:'${g}')">#${g}</span>`).join('')}</div>`:''}
       </div>
       <div class="row-actions">
-        <span style="color:${color};font-weight:600">${tx.type==='Transfer'?'→ ':tx.type==='Deposit'?'+ ':tx.type==='Reconciliation'?(tx.amount>=0?'+ ':'- '):'- '}${usd(Math.abs(tx.amount))}</span>
+        <span style="color:${color};font-weight:600">${tx.type==='Transfer'?'→ ':tx.type==='Deposit'?'+ ':tx.type==='Reconciliation'?(tx.amount>=0?'+ ':'- '):'- '}${usd(Math.abs(tx.xferKind?tx.xferAmount:tx.amount))}</span>
         <button class="btn btn-secondary btn-sm show-desktop" onclick="openEditTxn(${tx.id})">Edit</button>
         <button class="btn btn-danger btn-sm show-desktop" onclick="deleteItem('transactions',${tx.id})">✕</button>
       </div>
@@ -6160,7 +6397,7 @@ function renderInsights(){
       label=(card?card.name:'Unknown Card');
       // Monthly spend this month on this card
       spent=data.transactions.filter(tr=>{
-        if(tr.cardId!==tg.cardId||!tr.date)return false;
+        if(tr.cardId!==tg.cardId||!tr.date||tr.type==='Transfer')return false;
         const d=new Date(tr.date);
         return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth();
       }).reduce((s,tr)=>s+tr.amount,0);
@@ -6203,7 +6440,7 @@ function renderInsights(){
       drillRows=data.transactions.filter(tr=>{
         if(!tr.date)return false;
         const d=new Date(tr.date);
-        return tr.cardId===tg.cardId&&d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth();
+        return tr.cardId===tg.cardId&&tr.type!=='Transfer'&&d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth();
       }).sort((a,b)=>b.date.localeCompare(a.date));
     } else {
       const exps=data.expenses.filter(e=>{
@@ -6313,7 +6550,7 @@ function updateInsightsBadge(){
     let spent = 0;
     if(tg.type === 'card'){
       spent = data.transactions.filter(tr => {
-        if(tr.cardId !== tg.cardId || !tr.date) return false;
+        if(tr.cardId !== tg.cardId || !tr.date || tr.type==='Transfer') return false;
         const d = new Date(tr.date);
         return d.getFullYear()===now.getFullYear() && d.getMonth()===now.getMonth();
       }).reduce((s,tr) => s + tr.amount, 0);
@@ -6720,7 +6957,7 @@ function obFinish(){
     var d2 = new Date(); d2.setDate(window._obBill.day);
     if(d2 < new Date()) d2.setMonth(d2.getMonth()+1);
     data.bills.push({ id:Date.now(), name:window._obBill.name,
-      amount:window._obBill.amount, dueDate:d2.toISOString().split('T')[0],
+      amount:window._obBill.amount, dueDate:ymd(d2),
       recurring:'Monthly', status:'Pending', btype:'bill',
       balance:0, apr:0, creditLimit:0, scheduledAmount:null, scheduledAccountId:null });
     window._obBill = null;
@@ -6802,6 +7039,17 @@ function deleteItem(key,id){
     // Reconciliation amounts are signed (positive = was added, negative = was removed),
     // so reversing means subtracting that signed amount back out.
     if(item.accountId) adjustAccountBalance(item.accountId,-item.amount);
+  } else if(key==='transactions'&&item.type==='Transfer'&&item.xferKind){
+    // Balance transfers / cash draws change card balances and carry a promo - fully reverse them
+    _xferReverse(item);
+  } else if(key==='transactions'&&item.type==='Withdrawal'){
+    if(item.accountId) adjustAccountBalance(item.accountId,item.amount);
+  } else if(key==='transactions'&&item.type==='Deposit'){
+    if(item.accountId) adjustAccountBalance(item.accountId,-item.amount);
+  } else if(key==='transactions'&&item.type==='Transfer'){
+    // Plain account-to-account transfer: put the money back
+    if(item.accountId) adjustAccountBalance(item.accountId,item.amount);
+    if(item.toAccountId) adjustAccountBalance(item.toAccountId,-item.amount);
   }
   data[key]=data[key].filter(i=>i.id!==id);
   saveData();renderAll();
@@ -6895,6 +7143,15 @@ function undoDelete(){
     }
   } else if(key==='transactions'&&item.type==='Reconciliation'){
     if(item.accountId) adjustAccountBalance(item.accountId,item.amount);
+  } else if(key==='transactions'&&item.type==='Transfer'&&item.xferKind){
+    _xferApply(item);
+  } else if(key==='transactions'&&item.type==='Withdrawal'){
+    if(item.accountId) adjustAccountBalance(item.accountId,-item.amount);
+  } else if(key==='transactions'&&item.type==='Deposit'){
+    if(item.accountId) adjustAccountBalance(item.accountId,item.amount);
+  } else if(key==='transactions'&&item.type==='Transfer'){
+    if(item.accountId) adjustAccountBalance(item.accountId,-item.amount);
+    if(item.toAccountId) adjustAccountBalance(item.toAccountId,item.amount);
   }
   saveData();renderAll();
   _undoState=null;
@@ -7264,7 +7521,7 @@ function exportToExcel(){
   // ── CALCULATED TOTALS ────────────────────────────────────────
   const totalIncome   = data.income.reduce((s,i)=>s+getEffectiveIncome(i,new Date().getFullYear(),new Date().getMonth()),0);
   const totalExpenses = data.expenses.reduce((s,e)=>s+e.amount,0);
-  const totalBills    = data.bills.filter(b=>!(isZeroBalanceCard(b))).reduce((s,b)=>s+(b.scheduledAmount||b.amount||0),0);
+  const totalBills    = data.bills.filter(b=>!(isZeroBalanceCard(b))&&!isNothingDueNow(b)).reduce((s,b)=>s+(b.scheduledAmount||b.amount||0),0);
   const totalDebt     = data.bills.filter(b=>b.btype==='creditcard'||b.btype==='loan').reduce((s,b)=>s+(b.balance||0),0);
   const totalAssets   = (data.assets||[]).reduce((s,a)=>s+a.value,0);
   const totalAccounts = (data.accounts||[]).reduce((s,a)=>s+a.balance,0);
@@ -7408,432 +7665,8 @@ function exportToExcel(){
 
 // ── PROMO / 0% OFFER SYSTEM ───────────────────────────────────
 
-let promoScenario = 'promo';
-
-function setPromoScenario(s, btn){
-  promoScenario = s;
-  document.querySelectorAll('.promo-tab').forEach(b => b.classList.remove('active'));
-  if(btn) btn.classList.add('active');
-  // Reveal inputs on first tab click
-  const inputs = $('promo-sim-inputs');
-  if(inputs) inputs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:10px';
-  const actions = $('promo-sim-actions');
-  if(actions) actions.style.display = 'block';
-  // Clear previous result when switching tabs
-  const res = $('promo-result'); if(res) res.innerHTML='';
-  // Show/hide current APR field (transfer only)
-  const wrap = $('promo-current-apr-wrap');
-  if(wrap) wrap.style.display = s==='transfer' ? 'block' : 'none';
-  const amtLabel = $('promo-amount-label');
-  if(amtLabel) amtLabel.textContent = s==='transfer' ? 'Transfer Amount ($)' : 'Amount ($)';
-  calcPromo();
-}
-
-function calcPromo(){
-  const amount      = parseFloat($('promo-amount').value) || 0;
-  const months      = parseInt($('promo-months').value)   || 0;
-  const feeVal      = parseFloat($('promo-fee').value)    || 0;
-  const feeType     = $('promo-fee-type').value;
-  const regularApr  = parseFloat($('promo-regular-apr').value) || 0;
-  const currentApr  = parseFloat($('promo-current-apr').value) || 0;
-  const el          = $('promo-result');
-  if(!el) return;
-
-  if(!amount || !months){ el.innerHTML = ''; return; }
-
-  // Fee calculation
-  const feeCost = feeType==='percent' ? amount*(feeVal/100)
-                : feeType==='fixed'   ? feeVal
-                : 0;
-  const totalOwed  = amount + feeCost;
-  const monthlyNeeded = months > 0 ? totalOwed / months : totalOwed;
-
-  // What if NOT paid off in time: interest on remaining at regularApr
-  // Assume user pays monthlyNeeded - if they stop at month 0 (pays nothing)
-  // Cost of carrying at regularApr for same period
-  const regularRate = regularApr / 100 / 12;
-  const interestIfKept = regularRate > 0
-    ? amount * regularRate * (Math.pow(1+regularRate,months)-1) / (Math.pow(1+regularRate,months)) * months
-    : 0;
-
-  // For transfer: interest saved vs keeping debt at current APR
-  let interestSaved = 0;
-  if(promoScenario === 'transfer' && currentApr > 0){
-    const curRate = currentApr / 100 / 12;
-    const interestAtCurrentApr = curRate > 0
-      ? amount * curRate * months
-      : 0;
-    interestSaved = Math.max(0, interestAtCurrentApr - feeCost);
-  }
-
-  // Verdict
-  let verdict, verdictClass;
-  if(promoScenario === 'transfer'){
-    if(interestSaved > feeCost * 2){
-      verdict = `Strong move - you save approximately ${usd(interestSaved)} in interest vs the ${usd(feeCost)} fee. Do it.`;
-      verdictClass = 'go';
-    } else if(interestSaved > 0){
-      verdict = `Marginal - interest savings (${usd(interestSaved)}) barely exceed the fee (${usd(feeCost)}). Only worth it if you can pay it off.`;
-      verdictClass = 'caution';
-    } else {
-      verdict = `Not recommended - the fee (${usd(feeCost)}) exceeds any interest savings at your current APR.`;
-      verdictClass = 'nogo';
-    }
-  } else if(promoScenario === 'promo'){
-    verdict = feeCost === 0
-      ? `Free money if you pay ${usd(monthlyNeeded)}/mo and clear it by the end of the promo. Watch the expiry date!`
-      : `Worth it if you pay ${usd(monthlyNeeded)}/mo to clear it in time. Fee is only ${usd(feeCost)}.`;
-    verdictClass = feeCost < amount * 0.03 ? 'go' : 'caution';
-  } else {
-    verdict = feeCost === 0
-      ? `Free - just pay ${usd(monthlyNeeded)}/mo to clear it in ${months} months.`
-      : feeCost < amount * 0.05
-      ? `Low cost - ${usd(feeCost)} fee to spread ${usd(amount)} over ${months} months. Pay ${usd(monthlyNeeded)}/mo.`
-      : `High fee - ${usd(feeCost)} (${feeType==='percent'?feeVal+'%':'fixed'}) on ${usd(amount)}. Make sure you can pay ${usd(monthlyNeeded)}/mo.`;
-    verdictClass = feeCost < amount*0.03 ? 'go' : feeCost < amount*0.06 ? 'caution' : 'nogo';
-  }
-
-  const items = [
-    {label:'Fee Cost', val:usd(feeCost), color: feeCost===0?'var(--green)':feeCost<amount*0.05?'var(--yellow)':'var(--red)'},
-    {label:'Total to Pay Back', val:usd(totalOwed), color:'var(--text)'},
-    {label:'Monthly Needed', val:usd(monthlyNeeded)+'/mo', color:'var(--accent)'},
-    {label: promoScenario==='transfer'?'Interest Saved':'Interest If Late', 
-     val: promoScenario==='transfer'?usd(interestSaved):usd(interestIfKept),
-     color: promoScenario==='transfer'?'var(--green)':'var(--red)'},
-  ];
-
-  el.innerHTML = `
-    <div class="promo-result">
-      <div class="promo-result-grid">
-        ${items.map(i=>`
-          <div class="promo-result-item">
-            <div class="promo-result-label">${i.label}</div>
-            <div class="promo-result-val" style="color:${i.color}">${i.val}</div>
-          </div>`).join('')}
-      </div>
-      <div class="promo-verdict ${verdictClass}">${verdict}</div>
-    </div>`;
-}
-
-function trackPromo(){
-  const amount  = parseFloat($('promo-amount').value) || 0;
-  const months  = parseInt($('promo-months').value) || 0;
-  const feeVal  = parseFloat($('promo-fee').value) || 0;
-  const feeType = $('promo-fee-type').value;
-  const rapr    = parseFloat($('promo-regular-apr').value) || 0;
-  if(!amount || !months){ showToast('Enter amount and months first','error'); return; }
-
-  const feeCost       = feeType==='percent'?amount*(feeVal/100):feeType==='fixed'?feeVal:0;
-  const totalOwed     = parseFloat((amount+feeCost).toFixed(2));
-  const monthlyNeeded = parseFloat((totalOwed/months).toFixed(2));
-  const endDate       = new Date(); endDate.setMonth(endDate.getMonth()+months);
-  const endDateStr    = endDate.toISOString().split('T')[0];
-
-  // Set modal title
-  const titles = {promo:'🎁 Track Promo APR', transfer:'🔄 Track Balance Transfer'};
-  const titleEl = $('promo-modal-title');
-  if(titleEl) titleEl.textContent = titles[promoScenario]||'Track Promo';
-  $('promo-modal-scenario').value = promoScenario;
-
-  // Show/hide scenario sections
-  $('promo-apr-fields').style.display      = promoScenario==='promo'    ?'block':'none';
-  $('promo-transfer-fields').style.display = promoScenario==='transfer' ?'block':'none';
-
-  const creditCards = data.bills.filter(b=>b.btype==='creditcard'||b.btype==='loan'||b.btype==='promo');
-  const accounts    = data.accounts||[];
-
-  if(promoScenario==='promo'){
-    // Card selector
-    const cardSel = $('promo-apr-card');
-    if(cardSel) cardSel.innerHTML =
-      '<option value="">-- Select card --</option>'
-      +'<option value="new">+ Create New Card</option>'
-      + creditCards.map(b=>`<option value="${b.id}">${b.name} (${usd(b.balance)} @ ${b.apr}% APR)</option>`).join('');
-    if($('promo-apr-new-fields')) $('promo-apr-new-fields').style.display='none';
-    // Deposit account selector
-    const destSel = $('promo-apr-dest');
-    if(destSel) destSel.innerHTML =
-      '<option value="">-- Select account --</option>'
-      + accounts.map(a=>`<option value="${a.id}">${acTypeIcon[a.type]||''} ${a.name} (${usd(a.balance)})</option>`).join('');
-    const defId = getDefaultAccountId();
-    if(destSel && defId) destSel.value = defId;
-    if($('promo-apr-draw-check')) $('promo-apr-draw-check').checked = false;
-    if($('promo-apr-draw-dest-wrap')) $('promo-apr-draw-dest-wrap').style.display='none';
-    const balLabel = $('promo-bal-label');
-    if(balLabel) balLabel.textContent = 'Balance / Draw Amount ($)';
-  }
-
-  if(promoScenario==='transfer'){
-    const srcWrap = $('promo-transfer-sources');
-    if(srcWrap) srcWrap.innerHTML = creditCards.map(b=>`
-      <div class="promo-card-toggle" id="ptog-${b.id}" onclick="togglePromoCard(${b.id})">
-        <div class="pct-left">
-          <div class="pct-check" id="ptog-check-${b.id}"></div>
-          <div class="pct-info">
-            <div class="pct-name">${b.name}</div>
-            <div class="pct-sub">${b.apr}% APR</div>
-          </div>
-        </div>
-        <div class="pct-bal">${usd(b.balance)}</div>
-      </div>`).join('');
-    // Reset selection state
-    if(typeof _promoSelectedCards !== 'undefined') _promoSelectedCards = new Set();
-    const destSel = $('promo-transfer-dest');
-    if(destSel) destSel.innerHTML =
-      '<option value="">-- Select or create new card --</option>'
-      +'<option value="new">+ Create New Card</option>'
-      + creditCards.map(b=>`<option value="${b.id}">${b.name} (${usd(b.balance)} balance)</option>`).join('');
-    destSel.value='';
-    $('promo-new-card-fields').style.display='none';
-    const balLabel = $('promo-bal-label');
-    if(balLabel) balLabel.textContent = 'Total Transfer Amount ($)';
-  }
-
-  // Pre-fill shared fields
-  $('promo-id').value      = '';
-  $('promo-bal').value     = totalOwed;
-  $('promo-pay').value     = monthlyNeeded;
-  $('promo-papr').value    = 0;
-  $('promo-end').value     = endDateStr;
-  $('promo-rapr').value    = rapr;
-  $('promo-feepaid').value = feeCost>0 ? feeCost.toFixed(2) : '';
-  const note = $('promo-summary-note'); if(note) note.style.display='none';
-  $('modal-promo').classList.add('open');
-}
-
-function togglePromoDrawDest(){
-  const checked = $('promo-apr-draw-check').checked;
-  const wrap = $('promo-apr-draw-dest-wrap');
-  if(wrap) wrap.style.display = checked ? 'block' : 'none';
-}
-
-function onPromoAprCardChange(){
-  const val = $('promo-apr-card').value;
-  if($('promo-apr-new-fields')) $('promo-apr-new-fields').style.display = val==='new'?'block':'none';
-  if(val && val!=='new'){
-    const b = data.bills.find(x=>x.id===parseInt(val));
-    if(b){
-      $('promo-bal').value  = b.balance||0;
-      $('promo-rapr').value = b.regularApr||b.apr||0;
-      const months = parseInt($('promo-months').value)||0;
-      if(months && b.balance) $('promo-pay').value = parseFloat((b.balance/months).toFixed(2));
-    }
-  }
-}
-
-function onPromoTransferDestChange(){
-  const val = $('promo-transfer-dest').value;
-  $('promo-new-card-fields').style.display = val==='new'?'block':'none';
-  updateTransferTotal();
-}
-
-// Legacy - kept for safety
-
-
-
-let _promoSelectedCards = new Set();
-
-function togglePromoCard(id){
-  const tog = $('ptog-'+id);
-  const chk = $('ptog-check-'+id);
-  if(!tog) return;
-  if(_promoSelectedCards.has(id)){
-    _promoSelectedCards.delete(id);
-    tog.classList.remove('selected');
-    if(chk) chk.textContent = '';
-  } else {
-    _promoSelectedCards.add(id);
-    tog.classList.add('selected');
-    if(chk) chk.textContent = '✓';
-  }
-  updateTransferTotal();
-}
-
-function updateTransferTotal(){
-  let total = 0;
-  const names = [];
-  _promoSelectedCards.forEach(id=>{
-    const b = data.bills.find(x=>x.id===id);
-    if(b){ total += b.balance||0; names.push(b.name); }
-  });
-
-  const feeVal  = parseFloat($('promo-fee').value)||0;
-  const feeType = $('promo-fee-type').value;
-  const fee     = feeType==='percent'?total*(feeVal/100):feeType==='fixed'?feeVal:0;
-  const totalOwed = parseFloat((total+fee).toFixed(2));
-  const months    = parseInt($('promo-months').value)||0;
-
-  if(total>0){
-    $('promo-bal').value = totalOwed;
-    if(months) $('promo-pay').value = parseFloat((totalOwed/months).toFixed(2));
-    const note = $('promo-summary-note');
-    if(note){
-      note.style.display='block';
-      note.innerHTML=`Transferring <strong>${usd(total)}</strong> from ${names.join(', ')}${fee>0?' + <strong>'+usd(fee)+'</strong> fee':''} = <strong>${usd(totalOwed)}</strong> on destination card.`;
-    }
-  } else {
-    const note = $('promo-summary-note'); if(note) note.style.display='none';
-  }
-
-  // ── Credit limit check ──────────────────────────────────────
-  const warn = $('promo-limit-warn');
-  if(!warn){ return; }
-  const destVal = $('promo-transfer-dest').value;
-  let limit = 0;
-  if(destVal === 'new'){
-    limit = parseFloat($('promo-new-card-limit').value)||0;
-  } else if(destVal){
-    const destCard = data.bills.find(b=>b.id===parseInt(destVal));
-    limit = destCard ? (destCard.creditLimit||0) - (destCard.balance||0) : 0;
-  }
-  if(limit>0 && totalOwed>limit){
-    warn.style.display = 'block';
-    warn.textContent = `Total (${usd(totalOwed)}) exceeds available credit (${usd(limit)}) on destination card by ${usd(totalOwed-limit)}.`;
-  } else {
-    warn.style.display = 'none';
-  }
-}
-
-function savePromoDebt(){
-  const scenario = $('promo-modal-scenario').value;
-  const bal      = parseFloat($('promo-bal').value)||0;
-  const pay      = parseFloat($('promo-pay').value)||0;
-  const papr     = parseFloat($('promo-papr').value)||0;
-  const endDate  = $('promo-end').value;
-  const rapr     = parseFloat($('promo-rapr').value)||0;
-  const feePaid  = parseFloat($('promo-feepaid').value)||0;
-  if(!bal)    { showToast('Enter a balance','error'); return; }
-  if(!endDate){ showToast('Enter a promo end date','error'); return; }
-
-  // ── PROMO APR (combined draw + intro) ────────────────────────
-  if(scenario==='promo'){
-    const cardVal = $('promo-apr-card').value;
-    if(!cardVal){ showToast('Select or create a card','error'); return; }
-
-    let card;
-    if(cardVal==='new'){
-      const nm  = ($('promo-apr-new-name').value||'').trim();
-      const lim = parseFloat($('promo-apr-new-limit').value)||0;
-      if(!nm){ showToast('Enter a name for the new card','error'); return; }
-      const nextDue1=(()=>{const d=new Date();d.setMonth(d.getMonth()+1);return d.toISOString().split('T')[0];})();
-      card = {
-        id:Date.now(), name:nm, btype:'creditcard',
-        balance:bal, amount:pay, dueDate:nextDue1,
-        recurring:'Monthly', status:'Pending',
-        apr:papr, creditLimit:lim,
-        promoEndDate:endDate, regularApr:rapr,
-        promoFee:feePaid, promoScenario:'promo',
-        originalBalance:bal,
-      };
-      data.bills.push(card);
-    } else {
-      card = data.bills.find(b=>b.id===parseInt(cardVal));
-      if(!card){ showToast('Card not found','error'); return; }
-      // Store original APR before overwriting
-      if(!card.regularApr) card.regularApr = card.apr;
-      card.apr           = papr;
-      card.promoEndDate  = endDate;
-      card.regularApr    = rapr || card.regularApr || 0;
-      card.promoFee      = feePaid;
-      card.promoScenario = 'promo';
-      card.amount        = pay || card.amount;
-      // Add draw amount to card balance if it's a cash draw
-      const isDraw = $('promo-apr-draw-check').checked;
-      if(isDraw && bal > (card.balance||0)){
-        card.balance = bal; // balance set to draw amount (already includes fee)
-      }
-      if(!card.originalBalance || card.balance > card.originalBalance)
-        card.originalBalance = card.balance;
-    }
-
-    // Cash draw: deposit to account
-    const isDraw = $('promo-apr-draw-check').checked;
-    if(isDraw){
-      const destId = parseInt($('promo-apr-dest').value)||0;
-      if(!destId){ showToast('Select a deposit account','error'); return; }
-      adjustAccountBalance(destId, bal - feePaid);
-      data.transactions.push({
-        id:Date.now(), description:'Cash draw - '+card.name,
-        amount:bal-feePaid, type:'Withdrawal', date:today(),
-        accountId:destId, methodLabel:card.name
-      });
-    }
-
-    updateOriginalBalances();
-    closeModal('promo'); saveData(); renderSections('bills','debt','networth');
-    showToast('Promo applied to '+card.name+'!'); return;
-  }
-
-  // ── BALANCE TRANSFER ─────────────────────────────────────────
-  if(scenario==='transfer'){
-    if(!_promoSelectedCards.size){ showToast('Select at least one source card','error'); return; }
-    const checked = [..._promoSelectedCards].map(id=>({dataset:{id}}));
-    const destVal = $('promo-transfer-dest').value;
-    if(!destVal){ showToast('Select or create a destination card','error'); return; }
-
-    let destCard;
-    if(destVal==='new'){
-      const nm  = ($('promo-new-card-name').value||'').trim();
-      const lim = parseFloat($('promo-new-card-limit').value)||0;
-      if(!nm){ showToast('Enter a name for the new card','error'); return; }
-      const nextDue2=(()=>{const d=new Date();d.setMonth(d.getMonth()+1);return d.toISOString().split('T')[0];})();
-      destCard = {
-        id:Date.now(), name:nm, btype:'creditcard',
-        balance:0, amount:pay, dueDate:nextDue2,
-        recurring:'Monthly', status:'Pending',
-        apr:papr, creditLimit:lim,
-        promoEndDate:endDate, regularApr:rapr,
-        promoFee:feePaid, promoScenario:'transfer',
-        originalBalance:0,
-      };
-      data.bills.push(destCard);
-    } else {
-      destCard = data.bills.find(b=>b.id===parseInt(destVal));
-      if(!destCard){ showToast('Destination card not found','error'); return; }
-      if(!destCard.regularApr) destCard.regularApr = destCard.apr;
-      destCard.apr           = papr;
-      destCard.promoEndDate  = endDate;
-      destCard.regularApr    = rapr || destCard.regularApr || 0;
-      destCard.promoFee      = feePaid;
-      destCard.promoScenario = 'transfer';
-      destCard.amount        = pay || destCard.amount;
-    }
-
-    // Zero out source cards + move balances to destination
-    let totalTransferred = 0;
-    checked.forEach(cb=>{
-      const src = data.bills.find(b=>b.id===(typeof cb==='number'?cb:parseInt(cb.dataset.id)));
-      if(!src) return;
-      totalTransferred += src.balance||0;
-      data.transactions.push({
-        id:Date.now()+Math.random(),
-        description:'Balance transfer to '+destCard.name,
-        amount:parseFloat((src.balance||0).toFixed(2)),
-        type:'Debt Payment', date:today(),
-        accountId:0, methodLabel:destCard.name
-      });
-      src.balance = 0; src.status = 'Paid';
-      // Note: in reality transfer takes 3-7 days; balance zeroed immediately for tracking simplicity
-    });
-
-    destCard.balance = parseFloat((totalTransferred+feePaid).toFixed(2));
-    if(!destCard.originalBalance || destCard.balance > destCard.originalBalance)
-      destCard.originalBalance = destCard.balance;
-
-    updateOriginalBalances();
-    // Store transfer record for pending notification
-    data._pendingTransfers = data._pendingTransfers||[];
-    data._pendingTransfers.push({
-      date: today(), destName: destCard.name,
-      amount: totalTransferred, fee: feePaid,
-      completionDate: (()=>{const d=new Date();d.setDate(d.getDate()+5);return d.toISOString().split('T')[0];})()
-    });
-    closeModal('promo'); saveData(); renderSections('bills','debt','networth');
-    showToast('Transfer initiated - '+usd(totalTransferred)+' moving to '+destCard.name+' (3-5 business days)');
-    return;
-  }
-}
-
+// (Promo simulator and the old balance-transfer modal were removed - promos are tracked when logging purchases,
+//  editing cards, or via Transfer between cards.)
 
 // ── AUTO EXPIRE PROMOS ────────────────────────────────────────
 function autoExpirePromos(){
@@ -8262,8 +8095,9 @@ function dismissBillResetBanner(){
   localStorage.removeItem('financeOS_billResetNotify');
   renderNotificationCenter();
 }
-function dismissTransfer(date){
-  data._pendingTransfers=(data._pendingTransfers||[]).filter(t=>t.date!==date);
+function dismissTransfer(key){
+  // key is the pending transfer's txId (falls back to date for older reminders without one)
+  data._pendingTransfers=(data._pendingTransfers||[]).filter(t=>t.txId!=null?String(t.txId)!==String(key):t.date!==key);
   saveData(); renderNotificationCenter();
 }
 
@@ -9193,7 +9027,7 @@ function runAutoLog(){
       else if(b.recurring==='Bi-weekly') dd.setDate(dd.getDate()+14);
       else if(b.recurring==='Quarterly') dd.setMonth(dd.getMonth()+3);
       else if(b.recurring==='Annually')  dd.setFullYear(dd.getFullYear()+1);
-      b.dueDate = dd.toISOString().split('T')[0];
+      b.dueDate = ymd(dd);
     }
 
     // Log transaction
@@ -9311,12 +9145,12 @@ function buildNotifications(){
   // ── Pending transfers ──────────────────────────────────────
   (data._pendingTransfers||[]).filter(t=>t.completionDate>=today()).forEach(t=>{
     notifs.push({
-      id:'transfer-'+t.date, group:'info',
+      id:'transfer-'+(t.txId!=null?t.txId:t.date), group:'info',
       icon:'⏳', color:'var(--yellow)',
       msg:usd(t.amount)+' transfer to '+t.destName,
       sub:'Completes ~'+fmtDate(t.completionDate),
       action:'',
-      dismissable:true, dismissFn:`dismissTransfer('${t.date}')`
+      dismissable:true, dismissFn:`dismissTransfer('${t.txId!=null?t.txId:t.date}')`
     });
   });
 
@@ -9417,7 +9251,7 @@ function _cfStepDate(dateStr, recurring, forward){
   else if(recurring==='Quarterly') d.setMonth(d.getMonth()+(3*dir));
   else if(recurring==='Yearly'||recurring==='Annually'||recurring==='Annual') d.setFullYear(d.getFullYear()+dir);
   else return null;
-  return d.toISOString().split('T')[0];
+  return ymd(d);
 }
 // Does a recurring bill/expense (given its base date + recurrence) land in yr/mo?
 function _cfDateInMonth(baseDate, recurring, createdAt, yr, mo){
@@ -9465,6 +9299,7 @@ function getBillOutForMonth(b, yr, mo){
   if(paidTxn) return paidTxn.amount;
   if(b.skipMonths&&b.skipMonths.includes(monthKey)) return 0;
   if(isZeroBalanceDebt(b)) return 0;
+  if(isNothingDueNow(b)&&monthKey<=today().slice(0,7)) return 0;
   return b.scheduledAmount||b.amount;
 }
 // An expense's contribution to Money Out for a specific month (recurring expenses

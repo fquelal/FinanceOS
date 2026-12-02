@@ -79,7 +79,7 @@
     <div class="nav-label">App</div>
     <button class="nav-item" onclick="lockApp()" id="lock-nav-btn" style="display:none"><span class="ni">🔒</span><span data-i18n="Lock App">Lock App</span></button>
     <button class="nav-item" onclick="show('about',this)" data-section="about"><span class="ni">&#8505;&#65039;</span><span>About</span></button>
-    <button class="nav-item" onclick="openModal('settings')"><span class="ni">⚙️</span><span data-i18n="Settings">Settings</span></button>
+    <button class="nav-item" onclick="openModal('settings')" style="position:relative"><span class="ni">⚙️</span><span data-i18n="Settings">Settings</span><span id="settings-badge" title="Backup due" style="display:none;position:absolute;top:4px;right:calc(50% - 22px);width:9px;height:9px;border-radius:50%;background:var(--red)"></span></button>
     <div style="text-align:center;padding:4px 0 8px;font-size:10px;color:#333350;font-weight:600;letter-spacing:.04em;font-family:-apple-system,sans-serif;" id="sidebar-version"></div>
   </div>
 </div>
@@ -120,7 +120,7 @@
         <span style="font-size:20px">💵</span><span style="font-size:14px;font-weight:600">Cash Withdrawal</span>
       </button>
       <button class="btn btn-secondary btn-full" style="justify-content:flex-start;gap:14px;padding:14px 16px;margin-bottom:8px" onclick="closeModal('fab');openTransferModal()">
-        <span style="font-size:20px">🔁</span><span style="font-size:14px;font-weight:600">Transfer Between Accounts</span>
+        <span style="font-size:20px">🔁</span><span style="font-size:14px;font-weight:600">Transfer / Balance Transfer</span>
       </button>
       <button class="btn btn-secondary btn-full" style="color:var(--accent2);margin-top:4px" onclick="closeModal('fab')">Cancel</button>
     </div>
@@ -260,32 +260,6 @@
         <div class="summary-grid" id="debt-summary"></div>
         <div id="debt-promo-plan" style="display:none"></div>
         <div id="debt-list"></div>
-
-        <!-- Promo Simulator -->
-        <div id="promo-simulator">
-          <div class="promo-sim-title">🎁 Promo / 0% Offer Simulator</div>
-          <div class="promo-scenario-tabs">
-            <button class="promo-tab" id="ptab-promo" onclick="setPromoScenario('promo',this)">🎁 Promo APR</button>
-            <button class="promo-tab" id="ptab-transfer" onclick="setPromoScenario('transfer',this)">🔄 Balance Transfer</button>
-          </div>
-          <div id="promo-sim-inputs" style="display:none;grid-template-columns:1fr 1fr;gap:10px">
-            <div class="field" class="m-0"><label id="promo-amount-label">Amount ($)</label><input id="promo-amount" type="number" placeholder="5000" oninput="calcPromo()"/></div>
-            <div class="field" class="m-0"><label>Promo Months</label><input id="promo-months" type="number" placeholder="10" value="10" oninput="calcPromo()"/></div>
-            <div class="field" class="m-0"><label id="promo-fee-label">Fee (%)</label><input id="promo-fee" type="number" placeholder="3" step="0.1" oninput="calcPromo()"/></div>
-            <div class="field" class="m-0"><label>Regular APR After (%)</label><input id="promo-regular-apr" type="number" placeholder="24.99" step="0.01" oninput="calcPromo()"/></div>
-            <div class="field" class="m-0" id="promo-current-apr-wrap"><label>Current Debt APR (%)</label><input id="promo-current-apr" type="number" placeholder="22.99" step="0.01" oninput="calcPromo()"/></div>
-            <div class="field" class="m-0">
-              <label>Fee Type</label>
-              <select id="promo-fee-type" onchange="calcPromo()" style="background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:8px;color:var(--text);font-size:13px;width:100%">
-                <option value="percent">Percent (%)</option>
-                <option value="fixed">Fixed ($)</option>
-                <option value="none">No Fee</option>
-              </select>
-            </div>
-          </div>
-          <div id="promo-result"></div>
-          <div id="promo-sim-actions" style="display:none"><button class="btn btn-primary btn-full" style="margin-top:12px" onclick="trackPromo()">+ Track This Promo</button></div>
-        </div>
       </div>
     </div>
 
@@ -754,10 +728,16 @@
             <button class="about-card-goto" onclick="show('debt',null);closeSidebar()">Go to Debt Planner &#8594;</button>
           </div>
           <div class="about-card">
-            <div class="about-card-top"><div class="about-card-icon">&#127873;</div><div><div class="about-card-title">Promo / 0% Offer Simulator</div></div></div>
-            <div class="about-card-desc">Got a 0% balance transfer offer or promotional APR? The simulator calculates the fee, monthly payment needed, and whether it's worth it before you commit.</div>
-            <div class="about-card-q">"Is this balance transfer offer worth the fee?"</div>
+            <div class="about-card-top"><div class="about-card-icon">&#127873;</div><div><div class="about-card-title">Promo Purchases &amp; Deadlines</div></div></div>
+            <div class="about-card-desc">Mark a card purchase as a promo / no-interest purchase when you log it, or add a promo APR when you edit a card. The Debt Planner then tracks each promo separately, warns you if a plan would miss a deadline, and Deadline Smart schedules the payments for you.</div>
+            <div class="about-card-q">"Will I pay this 0% purchase off before the promo ends?"</div>
             <button class="about-card-goto" onclick="show('debt',null);closeSidebar()">Go to Debt Planner &#8594;</button>
+          </div>
+          <div class="about-card">
+            <div class="about-card-top"><div class="about-card-icon">&#128257;</div><div><div class="about-card-title">Balance Transfers &amp; Cash Draws</div></div></div>
+            <div class="about-card-desc">Use Quick Add &rarr; Transfer. Pick two credit cards for a balance transfer, or a card and a bank account for a cash draw deposited straight into checking. Add the fee and promo months and the destination card tracks it as a 0% promo, so the Debt Planner and Deadline Smart plan around it.</div>
+            <div class="about-card-q">"I moved my balance to a 0% card - how long do I have?"</div>
+            <button class="about-card-goto" onclick="openTransferModal()">Start a Transfer &#8594;</button>
           </div>
           <div class="about-card">
             <div class="about-card-top"><div class="about-card-icon">&#127760;</div><div><div class="about-card-title">Go to Website &amp; Confirm</div></div></div>
@@ -1346,20 +1326,38 @@
 <!-- TRANSFER -->
 <div class="overlay" id="modal-transfer">
   <div class="modal">
-    <div class="modal-header"><span class="modal-title">🔁 Transfer Between Accounts</span><button class="close-btn" onclick="closeModal('transfer')">✕</button></div>
-    <div class="field"><label>From Account</label>
-      <select id="tr-from" onchange="checkTransferOverdraft()"><option value="">-- Select account --</option></select>
+    <div class="modal-header"><span class="modal-title">🔁 Transfer</span><button class="close-btn" onclick="closeModal('transfer')">✕</button></div>
+    <div class="field"><label>From</label>
+      <select id="tr-from" onchange="onTransferChange()"><option value="">-- Select --</option></select>
     </div>
-    <div class="field"><label>To Account</label>
-      <select id="tr-to"><option value="">-- Select account --</option></select>
+    <div class="field"><label>To</label>
+      <select id="tr-to" onchange="onTransferChange()"><option value="">-- Select --</option></select>
     </div>
+    <div id="tr-kind-note" style="display:none"></div>
     <div class="field-row">
-      <div class="field"><label>Amount ($)</label><input id="tr-amount" type="number" inputmode="decimal" placeholder="0.00" oninput="checkTransferOverdraft()"/></div>
-      <div class="field"><label>Date</label><input id="tr-date" type="date"/></div>
+      <div class="field"><label>Amount ($)</label><input id="tr-amount" type="number" inputmode="decimal" placeholder="0.00" oninput="onTransferChange()"/></div>
+      <div class="field"><label>Date</label><input id="tr-date" type="date" onchange="onTransferChange()"/></div>
+    </div>
+    <div id="tr-card-fields" style="display:none">
+      <div class="field-row">
+        <div class="field"><label>Transfer Fee</label>
+          <select id="tr-fee-type" onchange="onTransferChange()">
+            <option value="percent">Percent (%)</option>
+            <option value="fixed">Fixed ($)</option>
+            <option value="none">No fee</option>
+          </select>
+        </div>
+        <div class="field"><label id="tr-fee-label">Fee (%)</label><input id="tr-fee" type="number" inputmode="decimal" step="0.01" placeholder="3" oninput="onTransferChange()"/></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label>0% Promo Months</label><input id="tr-months" type="number" inputmode="numeric" value="12" oninput="onTransferChange()"/></div>
+        <div class="field"><label>Card APR After Promo (%)</label><input id="tr-rapr" type="number" inputmode="decimal" step="0.01" placeholder="24.99" oninput="onTransferChange()"/></div>
+      </div>
+      <div id="tr-summary" style="display:none;background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.2);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--text);margin-bottom:10px;line-height:1.6"></div>
     </div>
     <div id="tr-overdraft-warn" style="display:none;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--red);margin-bottom:10px"></div>
     <div class="field"><label>Note (optional)</label><input id="tr-note" placeholder="e.g. Emergency fund contribution"/></div>
-    <button class="btn btn-primary btn-full" onclick="saveTransfer()">Save Transfer</button>
+    <button id="tr-save-btn" class="btn btn-primary btn-full" onclick="saveTransfer()">Save Transfer</button>
   </div>
 </div>
 
@@ -1641,78 +1639,6 @@
     <button class="btn btn-primary btn-full" onclick="saveTxn()" data-i18n="Log Withdrawal">Log Withdrawal</button>
   </div>
 </div>
-
-
-  <!-- PROMO DEBT MODAL -->
-  <div class="overlay" id="modal-promo">
-  <div class="modal">
-    <div class="modal-header">
-      <span class="modal-title" id="promo-modal-title">Track Promo</span>
-      <button class="close-btn" onclick="closeModal('promo')">&#x2715;</button>
-    </div>
-    <input type="hidden" id="promo-id"/>
-    <input type="hidden" id="promo-modal-scenario"/>
-
-    <!-- PROMO APR: existing or new card + optional deposit -->
-    <div id="promo-apr-fields" style="display:none">
-      <div class="field">
-        <label>Apply To Card</label>
-        <select id="promo-apr-card" onchange="onPromoAprCardChange()" style="background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:8px;color:var(--text);font-size:13px;width:100%">
-          <option value="">-- Select card --</option>
-          <option value="new">+ Create New Card</option>
-        </select>
-      </div>
-      <div id="promo-apr-new-fields" style="display:none">
-        <div class="field"><label>New Card Name</label><input id="promo-apr-new-name" placeholder="e.g. Chase Freedom, Citi Simplicity"/></div>
-        <div class="field"><label>Credit Limit ($)</label><input id="promo-apr-new-limit" type="number" placeholder="10000"/></div>
-      </div>
-      <div class="field" style="display:flex;align-items:center;gap:10px;padding:4px 0">
-        <input type="checkbox" id="promo-apr-draw-check" onchange="togglePromoDrawDest()" style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer"/>
-        <label for="promo-apr-draw-check" style="font-size:13px;color:var(--text);cursor:pointer">Funds deposited to an account (cash draw)</label>
-      </div>
-      <div id="promo-apr-draw-dest-wrap" style="display:none" class="field">
-        <label>Deposit To Account</label>
-        <select id="promo-apr-dest" style="background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:8px;color:var(--text);font-size:13px;width:100%">
-          <option value="">-- Select account --</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- TRANSFER: source cards + destination -->
-    <div id="promo-transfer-fields" style="display:none">
-      <div class="field">
-        <label>Pay Off These Cards (select all that apply)</label>
-        <div id="promo-transfer-sources" style="display:flex;flex-direction:column;gap:6px;padding:4px 0"></div>
-      </div>
-      <div class="field">
-        <label>Transfer To</label>
-        <select id="promo-transfer-dest" onchange="onPromoTransferDestChange()" style="background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:8px;color:var(--text);font-size:13px;width:100%">
-          <option value="">-- Select or create new card --</option>
-          <option value="new">+ Create New Card</option>
-        </select>
-      </div>
-      <div id="promo-new-card-fields" style="display:none">
-        <div class="field"><label>New Card Name</label><input id="promo-new-card-name" placeholder="e.g. Citi Simplicity, Discover 0%"/></div>
-        <div class="field"><label>Credit Limit ($)</label><input id="promo-new-card-limit" type="number" placeholder="10000" oninput="updateTransferTotal()"/></div>
-      </div>
-      <div class="promo-limit-warn" id="promo-limit-warn"></div>
-    </div>
-
-
-    <!-- SHARED FIELDS -->
-    <div class="field"><label id="promo-bal-label">Balance / Amount ($)</label><input id="promo-bal" type="number" placeholder="5000"/></div>
-    <div class="field"><label>Suggested Monthly Payment ($)</label><input id="promo-pay" type="number" placeholder="500"/></div>
-    <div class="field"><label>Promo APR (%)</label><input id="promo-papr" type="number" value="0" step="0.01" placeholder="e.g. 19.99"/></div>
-    <div class="field"><label>Promo End Date</label><input id="promo-end" type="date"/></div>
-    <div class="field"><label>Regular APR After (%)</label><input id="promo-rapr" type="number" placeholder="24.99" step="0.01"/></div>
-    <div class="field"><label>One-Time Fee ($)</label><input id="promo-feepaid" type="number" placeholder="0" step="0.01"/></div>
-
-    <div id="promo-summary-note" style="display:none;background:rgba(80,112,240,.07);border:1px solid rgba(80,112,240,.2);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--muted);margin-bottom:10px"></div>
-
-    <button class="btn btn-primary btn-full" onclick="savePromoDebt()">Save Promo</button>
-  </div>
-  </div>
-
 
 <!-- GOAL MODAL -->
   <div class="overlay" id="modal-goal">
