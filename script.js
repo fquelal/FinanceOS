@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.5.8';
+const APP_VERSION='v2.5.9';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
@@ -34,6 +34,11 @@ const today=()=>{const d=new Date();const pad=n=>String(n).padStart(2,'0');retur
 function escHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 const fmtDate=d=>{if(!d||d==='N/A')return'N/A';const[y,mo,dy]=d.split('-');return`${mo}-${dy}-${y}`;};
 const daysUntil=d=>Math.ceil((new Date(d)-new Date(today()))/86400000);
+// Whole days between two YYYY-MM-DD dates (b - a), DST-safe
+const daysBetween=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000);
+// Days early a Scheduled bill will be paid (pay date before its due date); 0 if on time
+const schedEarlyDays=b=>(b&&b.status==='Scheduled'&&b.paymentDueDate&&b.dueDate)?Math.max(0,daysBetween(b.paymentDueDate,b.dueDate)):0;
+const earlyChip=(txt,color)=>'<span style="font-size:11px;font-weight:700;color:'+color+';white-space:nowrap">\u{1F550} '+txt+'</span>';
 const daysBetweenDates=(d1,d2)=>Math.round((new Date(d2+'T12:00:00')-new Date(d1+'T12:00:00'))/86400000);
 // Finds the date interest should accrue FROM for a given bill: the most recent prior
 // real payment on record (excluding split promo sub-payments), or the loan/card's
@@ -503,7 +508,7 @@ function loadData(){
           else if(b.recurring==='Quarterly') dd.setMonth(dd.getMonth()+3);
           else if(b.recurring==='Annually')  dd.setFullYear(dd.getFullYear()+1);
           b.dueDate=ymd(dd);
-          b.status=b.autoLog?'Scheduled':'Pending';
+          b.status=b.autoLog?'Scheduled':'Pending'; delete b.paidEarlyDays;
           b.scheduledAmount=null;
           b.scheduledAccountId=null;
         }
@@ -3159,6 +3164,8 @@ function autoProcessScheduledBills(){
     const effectiveDue=b.paymentDueDate||b.dueDate;
     const d=daysUntil(effectiveDue);
     if(d>0) return; // only process today (d===0) or overdue (d<0)
+    const _earlyN=(b.paymentDueDate&&b.dueDate)?Math.max(0,daysBetween(b.paymentDueDate,b.dueDate)):0;
+    const _txStart=data.transactions.length;
     // Fall back to autoLogAccountId for auto-log bills that never had scheduledAccountId set
     const acId=b.scheduledAccountId||b.autoLogAccountId||0;
     if(b.scheduledAllocation){
@@ -3221,6 +3228,11 @@ function autoProcessScheduledBills(){
     // show as Paid for the cycle it was actually paid in — it jumped straight
     // to Pending for the next cycle, even though the payment and transaction
     // were already correctly recorded.
+    // Paid before its due date? Remember it so the card can say "Paid early"
+    if(_earlyN>0){
+      b.paidEarlyDays=_earlyN;
+      for(let i=_txStart;i<data.transactions.length;i++){ data.transactions[i].earlyDays=_earlyN; data.transactions[i].paidOn=effectiveDue; }
+    } else delete b.paidEarlyDays;
     b.status='Paid';
     if(b.dueDate&&b.recurring&&b.recurring!=='No'){
       b.dueDate=advanceDueDate(b.dueDate,b.recurring);
@@ -3567,6 +3579,8 @@ function openScheduleBill(id){
   checkNoAccountsNudge('sb-no-accounts-nudge');
   populateAccountSelects();
   $('sb-account').value=getDefaultAccountId()||'';
+  $('sb-date').value=(b.status==='Scheduled'&&b.paymentDueDate)?b.paymentDueDate:(b.dueDate||'');
+  $('sb-date').max=b.dueDate||'';
   _sbAmount=b.amount;
   $('sb-min-btn').style.outline='2px solid var(--accent)';
   // Website button
@@ -3598,16 +3612,21 @@ function confirmScheduleBill(){
   const acId=parseInt($('sb-account').value)||0;
   if(!amt||amt<=0){showToast(t('Enter a valid amount'),'error');return;}
   if(!acId){showToast(t('Please select a Pay From account'),'error');return;}
+  const payOn=$('sb-date').value||b.dueDate;
+  if(b.dueDate&&payOn>b.dueDate){showToast('Pay date can\'t be after the due date','error');return;}
   const _doSchedule=()=>{
     b.status='Scheduled';
     b.scheduledAmount=amt;
     b.scheduledAccountId=acId;
     delete b._userCancelled;
+    if(payOn&&b.dueDate&&payOn<b.dueDate) b.paymentDueDate=payOn; else delete b.paymentDueDate;
+    const _now=payOn&&payOn<=today();
+    if(_now) autoProcessScheduledBills();
     closeModal('schedulebill');
     haptic('medium');
-    saveData();renderSections('alerts','bills','debt');
+    saveData();renderSections('alerts','bills','debt','networth','txns');
     flashBillCard(_scheduleBillId,'blue');
-    showToast('Payment scheduled - '+usd(amt));
+    showToast(_now?'Payment of '+usd(amt)+' processed!':(b.paymentDueDate?'Payment scheduled for '+fmtDate(b.paymentDueDate)+' - '+usd(amt):'Payment scheduled - '+usd(amt)));
   };
   const bal=getAccountBalance(acId);
   if(bal!==null&&amt>bal){
@@ -5441,7 +5460,7 @@ function renderBills(){
       if(eff!=='Paid'&&eff!=='Scheduled'&&daysUntil(b.dueDate)<0&&!isZeroBalance) eff='Overdue';
       return eff;
     }
-    if(b.status==='Scheduled' && b.scheduledAmount>0 && ((b.paymentDueDate||b.dueDate||'').slice(0,7)===showKey)){
+    if(b.status==='Scheduled' && b.scheduledAmount>0 && ((b.paymentDueDate||b.dueDate||'').slice(0,7)===showKey||(b.dueDate||'').slice(0,7)===showKey)){
       return 'Scheduled';
     }
     if(b.autoLog&&b.autoLogAccountId){
@@ -5506,6 +5525,7 @@ function renderBills(){
     const typeColor=b.btype==='creditcard'?'#ef4444':b.btype==='loan'?'#3b82f6':'#f59e0b';
     // Sub line
     const subLine='Due: '+fmtDate(useDate)+(b.recurring&&b.recurring!=='No'?' \u00b7 '+b.recurring:'');
+    const _earlySub=(eff==='Scheduled'&&schedEarlyDays(b)>0)?' \u00b7 \u{1F550} pays '+fmtDate(b.paymentDueDate)+' ('+schedEarlyDays(b)+'d early)':(eff==='Paid'&&b.paidEarlyDays>0?' \u00b7 \u{1F550} paid early '+b.paidEarlyDays+'d':'');
     // Type badge
     const typeBadge=b.btype==='creditcard'?'<span style="font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;background:rgba(239,68,68,.15);color:#ef4444;flex-shrink:0">Card</span>'
       :b.btype==='loan'?'<span style="font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;background:rgba(59,130,246,.15);color:#3b82f6;flex-shrink:0">Loan</span>'
@@ -5526,13 +5546,15 @@ function renderBills(){
         +'<button class="btn btn-sm" style="background:rgba(255,255,255,.06);color:var(--muted)"'
         +' onclick="event.stopPropagation();unskipBillMonth('+b.id+')">Undo</button>';
     } else if(eff==='Paid'){
-      actionBtns='<span style="font-size:12px;color:var(--green);font-weight:700">&#x2713; Paid'+paidAmt+'</span>';
+      actionBtns='<span style="font-size:12px;color:var(--green);font-weight:700">&#x2713; Paid'+paidAmt+'</span>'
+        +(b.paidEarlyDays>0?earlyChip('Paid early \u00b7 '+b.paidEarlyDays+(b.paidEarlyDays===1?' day':' days'),'var(--accent2)'):'');
       if(isDebt&&b.balance>0){
         actionBtns+='<button class="btn btn-sm" style="background:rgba(34,197,94,.15);color:var(--green)"'
           +' onclick="event.stopPropagation();openExtraPayment('+b.id+')">Extra Payment</button>';
       }
     } else if(eff==='Scheduled'){
-      actionBtns='<button class="btn btn-sm" style="background:rgba(59,130,246,.15);color:var(--blue)"'
+      actionBtns=(schedEarlyDays(b)>0?earlyChip('Scheduled early \u00b7 pays '+fmtDate(b.paymentDueDate),'var(--accent2)'):'')
+        +'<button class="btn btn-sm" style="background:rgba(59,130,246,.15);color:var(--blue)"'
         +' onclick="event.stopPropagation();openPayDebt('+b.id+')">Edit Payment</button>'
         +'<button class="btn btn-sm" style="background:rgba(255,255,255,.06);color:var(--muted)"'
         +' onclick="event.stopPropagation();revertToPending('+b.id+')">Cancel</button>';
@@ -5577,7 +5599,7 @@ function renderBills(){
       +((b.autoLog||typeBadge)?'<div style="margin-bottom:3px;display:flex;gap:4px;flex-wrap:wrap">'
         +(b.autoLog?'<span class="autolog-badge">&#128259; Auto</span>':'')+typeBadge+'</div>':'')
       +'<div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+b.name+'</div>'
-      +'<div class="txt-muted-sm">'+subLine+'</div>'
+      +'<div class="txt-muted-sm">'+subLine+_earlySub+'</div>'
       +(isDebt&&b.balance?'<div class="txt-muted-sm">'+getBalanceSplitHtml(b)+'</div>':'')
       +'</div>'
       +'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0">'
@@ -6282,7 +6304,8 @@ function renderTxns(){
     const method=tx.methodLabel||(tx.accountId?(data.accounts||[]).find(a=>a.id===tx.accountId)?.name:'');
     const catLabel=tx.category?catIcon(tx.category)+tx.category:'';
     const xferInfo=tx.xferKind?(tx.xferFee>0?'incl. '+usd(tx.xferFee)+' fee':'')+(tx.promoMonths?((tx.xferFee>0?' · ':'')+'0% for '+tx.promoMonths+' mo'):''):'';
-    const sub=[fmtDate(tx.date),tx.type,method,catLabel,xferInfo].filter(Boolean).join(' - ');
+    const earlyInfo=tx.earlyDays>0?'Paid early \u00b7 '+fmtDate(tx.paidOn)+' ('+tx.earlyDays+'d before due)':'';
+    const sub=[fmtDate(tx.date),tx.type,method,catLabel,xferInfo,earlyInfo].filter(Boolean).join(' - ');
     const rowHtml=`<div class="row" style="margin-bottom:0;border-radius:12px${(tx.type==='Transfer'||tx.type==='Deposit')?';background:rgba(34,197,94,.05);border:1px solid rgba(34,197,94,.12)':''}">
       <div>
         <div class="row-label">${tx.description}</div>
