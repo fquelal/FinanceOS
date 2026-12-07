@@ -1,6 +1,6 @@
 'use strict';
 const STORAGE_KEY='financeOS_v4';
-const APP_VERSION='v2.5.9';
+const APP_VERSION='v2.6.0';
 const PIN_KEY='financeOS_pin';
 let data={income:[],expenses:[],bills:[],cards:[],transactions:[],assets:[],targets:[],accounts:[],debtMethod:'avalanche'};
 let currentTxnType='Withdrawal';
@@ -3406,6 +3406,12 @@ function skipBillMonth(id){
     okLabel:'Skip Month', okStyle:'background:var(--accent);color:#fff',
     onOk:()=>{
       b.skipMonths=[...(b.skipMonths||[]),m];
+      // Recurring bill: move the due date to its next cycle so it comes back on time
+      // next month instead of showing as overdue for a statement that never came.
+      if(b.dueDate&&b.recurring&&b.recurring!=='No'&&b.recurring!=='One-time'&&b.dueDate.slice(0,7)<=m){
+        const nd=advanceDueDate(b.dueDate,b.recurring);
+        if(nd&&nd!==b.dueDate){ b.skipOrigDue=b.dueDate; b.skipAdvDue=nd; b.dueDate=nd; }
+      }
       saveData();renderSections('alerts','bills','debt');
     }
   });
@@ -3415,6 +3421,9 @@ function unskipBillMonth(id){
   const b=data.bills.find(x=>x.id===id);if(!b)return;
   const m=today().slice(0,7);
   b.skipMonths=(b.skipMonths||[]).filter(x=>x!==m);
+  // Put the due date back, unless the user has edited it since
+  if(b.skipOrigDue&&b.dueDate===b.skipAdvDue) b.dueDate=b.skipOrigDue;
+  delete b.skipOrigDue; delete b.skipAdvDue;
   saveData();renderSections('alerts','bills','debt');
 }
 
@@ -4048,8 +4057,13 @@ function isZeroBalanceCard(b){
 // (so isZeroBalanceCard/Debt deliberately exempt it), but for *this month's* overdue /
 // pending / due-soon tallies there is nothing to pay, so it must not count as one.
 // Once it has a balance again it behaves as normal.
+function isSkippedThisMonth(b){
+  return !!(b&&b.skipMonths&&b.skipMonths.includes(today().slice(0,7)));
+}
+// Also true for a bill the user skipped for this month: nothing to pay, so it must not
+// raise overdue / due-soon alerts or count toward this month's bills total.
 function isNothingDueNow(b){
-  return !!b.isSpendingCard&&b.btype==='creditcard'&&!(b.balance>0);
+  return isSkippedThisMonth(b)||(!!b.isSpendingCard&&b.btype==='creditcard'&&!(b.balance>0));
 }
 function isZeroBalanceDebt(b){
   if(b.isSpendingCard) return false;
@@ -7319,6 +7333,7 @@ function autoResetRecurringBills(){
     if(b.skipMonths&&b.skipMonths.length){
       b.skipMonths=b.skipMonths.filter(m=>m>=currentMonth);
     }
+    if(!(b.skipMonths&&b.skipMonths.length)){ delete b.skipOrigDue; delete b.skipAdvDue; }
   });
   localStorage.setItem(BILL_RESET_KEY, currentMonth);
   if(changed>0){
